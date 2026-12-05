@@ -408,7 +408,7 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
 <script>
 (() => {
   // Bump this when a new release ships; every download button follows it.
-  const VERSION = '1.0.5';
+  const VERSION = '1.0.6';
   const dmg = `https://github.com/sagezhzhz/agent-hub/releases/download/v${VERSION}/Agent-Hub-${VERSION}-macOS-arm64.dmg`;
   document.querySelectorAll('[data-dmg]').forEach(a => a.href = dmg);
   document.querySelector('[data-year]').textContent = new Date().getFullYear();
