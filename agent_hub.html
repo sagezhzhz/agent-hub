@@ -44,6 +44,25 @@
   .chip { border: 0; background: var(--chip); border-radius: 999px; padding: 6px 13px; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; min-height: 32px; }
   .chip[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-text); }
   .chip .n { opacity: 0.6; font-variant-numeric: tabular-nums; }
+  .pins { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -4px; }
+  .pins:empty { display: none; }
+  .pins .label { font-size: 12.5px; color: var(--muted); margin-right: 2px; }
+  .pin { display: inline-flex; align-items: center; background: var(--chip); border-radius: 999px; position: relative; }
+  .pin .chip { background: none; padding-right: 4px; font-weight: 550; }
+  .pin .chip .logo, .pin .chip .avatar { width: 16px; height: 16px; font-size: 9px; }
+  .pin .more-btn { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 10px 0 4px; min-height: 32px; font-size: 15px; border-radius: 0 999px 999px 0; }
+  .pin .more-btn:hover, .pin .chip:hover { color: var(--text); }
+  .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 210px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: var(--shadow); padding: 5px; display: flex; flex-direction: column; }
+  .menu button { border: 0; background: none; text-align: left; font: inherit; font-size: 13px; color: var(--text); padding: 7px 9px; border-radius: 7px; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; }
+  .menu button:hover { background: var(--soft); }
+  .menu .check { width: 14px; color: var(--muted); }
+  .menu .note { font-size: 11.5px; color: var(--muted); padding: 0 9px 4px 31px; margin-top: -4px; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; width: auto; }
+  .star { border: 0; background: none; cursor: pointer; color: var(--faint); font-size: 16px; line-height: 1; padding: 2px 4px; margin-left: auto; border-radius: 6px; }
+  .star[aria-pressed="true"] { color: var(--wait); }
+  .star:hover { color: var(--text); }
   .search { margin-left: auto; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 5px 10px; width: 240px; max-width: 100%; }
   .search input { border: 0; outline: none; background: none; font: inherit; font-size: 13px; color: var(--text); flex-grow: 1; min-width: 0; }
   .board-scroll { flex-grow: 1; }
@@ -145,6 +164,7 @@
       <input id="search" type="search" data-i18n-placeholder="search" data-i18n-aria="searchLabel">
     </label>
   </div>
+  <div class="pins" id="pins"></div>
   <div id="errors"></div>
   <div class="board-scroll"><div class="board" id="board"></div></div>
 </div>
@@ -170,6 +190,10 @@ const STRINGS = {
     onlyUnseen: "只有「刚完成 · 未查看」的对话需要标为已看", markedSeen: "已标为已看", failed: "操作失败",
     openIn: app => `在 ${app} 中打开`, markSeen: "标为已看", close: "关闭", noPreview: "（没有可预览的内容）",
     waitingFor: { question: "在问你", approval: "等你批准", review: "等你审阅" },
+    currentProjects: "当前项目", pinProject: "设为当前项目", unpinProject: "取消当前项目",
+    projectMenu: name => `${name} 的选项`, openWith: app => `用 ${app} 打开`, enterProject: (name, app) => `在 ${app} 中进入 ${name}`,
+    entered: (name, app) => `已在 ${app} 中打开 ${name}`, pinned: name => `已把 ${name} 设为当前项目`, unpinned: name => `已取消 ${name}`,
+    enterNote: { claude: "新建一个停在这个文件夹的会话", antigravity: "打开这个项目最近的对话", cursor: "在编辑器里打开文件夹", codex: "只能新建对话，Codex 的链接不能指定文件夹" },
     justNow: "刚刚", minAgo: n => `${n} 分钟前`, hrAgo: n => `${n} 小时前`, yesterday: "昨天", daysAgo: n => `${n} 天前`,
     mins: m => `${m} 分钟`, hrsMins: (h, m) => `${h} 小时 ${m} 分钟`,
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
@@ -188,6 +212,10 @@ const STRINGS = {
     onlyUnseen: "Only “Just finished” conversations can be marked as viewed", markedSeen: "Marked as viewed", failed: "Something went wrong",
     openIn: app => `Open in ${app}`, markSeen: "Mark viewed", close: "Close", noPreview: "(Nothing to preview)",
     waitingFor: { question: "Asking you", approval: "Needs approval", review: "Needs your review" },
+    currentProjects: "Current projects", pinProject: "Make a current project", unpinProject: "Remove from current projects",
+    projectMenu: name => `Options for ${name}`, openWith: app => `Open with ${app}`, enterProject: (name, app) => `Open ${name} in ${app}`,
+    entered: (name, app) => `Opened ${name} in ${app}`, pinned: name => `${name} is now a current project`, unpinned: name => `Removed ${name}`,
+    enterNote: { claude: "New session in this folder", antigravity: "Opens the project's latest conversation", cursor: "Opens the folder in the editor", codex: "New thread only; Codex links can't name a folder" },
     justNow: "just now", minAgo: n => `${n} min ago`, hrAgo: n => `${n} hr ago`, yesterday: "yesterday", daysAgo: n => `${n} days ago`,
     mins: m => `${m} min`, hrsMins: (h, m) => `${h} hr ${m} min`,
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
@@ -356,7 +384,7 @@ function card(s, { showStatus }) {
   );
 }
 
-function column({ key, cls, title, icon, items, limit, showStatus }) {
+function column({ key, cls, title, icon, items, limit, showStatus, extra }) {
   const shown = limit && !expanded.has(key) ? items.slice(0, limit) : items;
   columnsShown.push(shown);
   const cards = el("div", { class: "cards" }, ...shown.map(s => card(s, { showStatus })));
@@ -364,7 +392,7 @@ function column({ key, cls, title, icon, items, limit, showStatus }) {
     cards.append(el("button", { type: "button", class: "more", onclick: () => { expanded.add(key); render(); } }, T.showAll(items.length)));
   }
   return el("section", { class: "col " + cls, "aria-label": title },
-    el("div", { class: "col-head" }, icon, el("h2", {}, title), el("span", { class: "n" }, String(items.length))),
+    el("div", { class: "col-head" }, icon, el("h2", {}, title), el("span", { class: "n" }, String(items.length)), extra || null),
     cards);
 }
 
@@ -393,10 +421,94 @@ function renderProjectBoard(board, items) {
     board.append(column({
       key: "project:" + key, cls: "idle", title: projectLabel(g),
       icon: g.kind === "group" || g.kind === "bots" ? groupIcon() : folderIcon(),
-      items: g.items, limit: pageSize("project"), showStatus: true,
+      items: g.items, limit: pageSize("project"), showStatus: true, extra: starButton(key, g),
     }));
   }
   if (!sorted.length) board.append(el("p", { class: "empty" }, query ? T.noMatch : T.noneYet));
+}
+
+// ---------- current projects: folders you can jump into even with nothing running there
+
+const pins = () => data.pinned || [];
+const folderOf = projectKey => projectKey.startsWith("folder:/") ? projectKey.slice(7) : null;
+let openMenu = null;  // folder whose ⋯ menu is open
+
+function starButton(projectKey, g) {
+  const folder = folderOf(projectKey);
+  if (!folder || !(data.enterApps || []).length) return null;
+  const on = pins().some(p => p.folder === folder);
+  return el("button", {
+    type: "button", class: "star", "aria-pressed": String(on), title: on ? T.unpinProject : T.pinProject, "aria-label": on ? T.unpinProject : T.pinProject,
+    onclick: () => on ? unpin(folder, g.name) : pin(folder, g.name, defaultEnterApp(g.items)),
+  }, on ? "★" : "☆");
+}
+
+// The app you last used in that folder, if it can open folders; otherwise Claude or the first one that can.
+function defaultEnterApp(items) {
+  const can = data.enterApps || [];
+  const recent = [...items].sort((a, b) => b.updatedAt - a.updatedAt).find(s => can.includes(s.app));
+  return recent ? recent.app : (can.includes("claude") ? "claude" : can[0]);
+}
+
+function renderPins() {
+  const box = document.getElementById("pins");
+  box.replaceChildren();
+  if (!pins().length) return;
+  box.append(el("span", { class: "label" }, T.currentProjects));
+  for (const p of pins()) {
+    const appName = appInfo(p.app)[0];
+    const wrap = el("span", { class: "pin" },
+      el("button", { type: "button", class: "chip", title: T.enterProject(p.name, appName), onclick: () => enter(p) },
+        appBadge(p.app).firstChild, p.name),
+      el("button", { type: "button", class: "more-btn", "aria-label": T.projectMenu(p.name), "aria-expanded": String(openMenu === p.folder),
+        onclick: e => { e.stopPropagation(); openMenu = openMenu === p.folder ? null : p.folder; renderPins(); } }, "⋯"));
+    if (openMenu === p.folder) wrap.append(pinMenu(p));
+    box.append(wrap);
+  }
+}
+
+function pinMenu(p) {
+  const menu = el("div", { class: "menu", role: "menu", onclick: e => e.stopPropagation() });
+  for (const app of data.enterApps || []) {
+    menu.append(el("button", { type: "button", role: "menuitemradio", "aria-checked": String(app === p.app),
+      onclick: () => { openMenu = null; pin(p.folder, p.name, app, true); } },
+      el("span", { class: "check" }, app === p.app ? "✓" : ""), T.openWith(appInfo(app)[0])));
+    if (T.enterNote[app]) menu.append(el("span", { class: "note" }, T.enterNote[app]));
+  }
+  menu.append(el("hr"), el("button", { type: "button", role: "menuitem", onclick: () => { openMenu = null; unpin(p.folder, p.name); } },
+    el("span", { class: "check" }, ""), T.unpinProject));
+  return menu;
+}
+
+document.addEventListener("click", () => { if (openMenu) { openMenu = null; renderPins(); } });
+
+async function postJSON(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+
+async function pin(folder, name, app, quiet) {
+  try {
+    await postJSON("/api/pin", { folder, name, app, pinned: true });
+    if (!quiet) toast(T.pinned(name));
+    await refresh();
+  } catch { toast(T.failed); }
+}
+
+async function unpin(folder, name) {
+  try {
+    await postJSON("/api/pin", { folder, pinned: false });
+    toast(T.unpinned(name));
+    await refresh();
+  } catch { toast(T.failed); }
+}
+
+async function enter(p) {
+  try {
+    await postJSON("/api/enter", { folder: p.folder });
+    toast(data.demo ? T.demoOpen : T.entered(p.name, appInfo(p.app)[0]));
+  } catch { toast(T.openFailed); }
 }
 
 function renderFilters() {
@@ -413,6 +525,7 @@ function renderFilters() {
 
 function render() {
   renderFilters();
+  renderPins();
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
 
   const items = visibleSessions();
@@ -516,6 +629,7 @@ function moveSelection(dx, dy) {
 
 document.addEventListener("keydown", e => {
   if (document.getElementById("peek").open) return;
+  if (openMenu && e.key === "Escape") { openMenu = null; renderPins(); return; }
   const inSearch = document.activeElement?.id === "search";
   if (inSearch) { if (e.key === "Escape") document.activeElement.blur(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;

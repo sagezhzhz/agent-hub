@@ -10,7 +10,7 @@ When you have a dozen agents working across three apps, it's hard to tell which 
 
 **[Download Agent Hub 1.0.6 for Apple Silicon (.dmg)](https://github.com/sagezhzhz/agent-hub/releases/download/v1.0.6/Agent-Hub-1.0.6-macOS-arm64.dmg)** · [All releases](https://github.com/sagezhzhz/agent-hub/releases/latest)
 
-Requires an **Apple Silicon (M-series) Mac running macOS 13 or later**. Open the DMG, drag **Agent Hub** into **Applications**, and launch it. Python, Xcode and a terminal are not needed. The app opens its own window, includes the notch island, and stops its background service when you close the window or press `⌘Q`.
+Requires an **Apple Silicon (M-series) Mac running macOS 13 or later**. Open the DMG, drag **Agent Hub** into **Applications**, and launch it. Python, Xcode and a terminal are not needed. The app opens its own window, includes the notch island, and keeps running in the background when you close the window (click its Dock icon to bring it back). Press `⌘Q` to quit it and stop its background service.
 
 From 1.0.3 on, Agent Hub updates itself (or choose Agent Hub → 检查更新… to check now). This release is **Developer ID signed and Apple-notarized**, with a notarization ticket attached to the DMG. Quit the previous version before replacing it; local read-state data is preserved. Intel and Windows installers are not included. See the [release notes and SHA-256 checksum](https://github.com/sagezhzhz/agent-hub/releases/tag/v1.0.6) and [desktop build instructions](desktop/README.md).
 
@@ -29,6 +29,7 @@ Narrow the window and it turns into a single stacked list, so it can sit beside 
 
 - **Status board** — four columns: *Needs you* → *Just finished* (not opened yet) → *Running* → *Recent*.
 - **Project board** — Codex and Claude sessions from the same folder grouped together; Grok bots grouped by their team.
+- **Current projects** — star a folder on the project board to keep it in a row at the top, even when nothing is running there. Click it to jump in: Claude starts a new session in that folder, Antigravity opens the project's latest conversation, Cursor opens the folder, and Codex (whose links can't name a folder) opens a new thread. The ⋯ menu changes the app or removes the project.
 - **Click to jump** — opens the conversation in its own app via the app's URL scheme (`codex://`, `claude://`, `grokbot://`, `workbuddy-ai://`, `cursor://`, `antigravity://`).
 - **Fits a sidebar** — 4 columns when wide, 2×2 at half screen, a single stacked column when narrowed beside your agent app.
 - **Notch island** — a Dynamic Island–style strip around the MacBook notch (top of the menu bar on other Macs) shows how many agents need you, pops open when one starts waiting or finishes, and lists them on hover; click a row to jump in. Prebuilt in the desktop app; when running from source, it needs Xcode Command Line Tools and macOS 12+ and is compiled once on first launch.

@@ -88,6 +88,8 @@ class SeenState:
             data = {}
         self.baseline = data.get("baselineAt") or now_ms() - FIRST_RUN_LOOKBACK_SEC * 1000
         self.seen = data.get("seen") or {}
+        # "Current projects": folder path -> {"name", "app"}
+        self.pinned = data.get("pinned") if isinstance(data.get("pinned"), dict) else {}
         if "baselineAt" not in data and not DEMO:
             self._save()
 
@@ -99,11 +101,20 @@ class SeenState:
             self.seen[f"{app}:{sid}"] = now_ms()
             self._save()
 
+    def pin(self, folder, entry):
+        with self.lock:
+            if entry is None:
+                self.pinned.pop(folder, None)
+            else:
+                self.pinned[folder] = entry
+            self._save()
+
     def _save(self):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"baselineAt": self.baseline, "seen": self.seen}))
+            tmp.write_text(json.dumps({"baselineAt": self.baseline, "seen": self.seen, "pinned": self.pinned},
+                                      ensure_ascii=False))
             tmp.replace(self.path)
         except OSError:
             pass  # a read-only checkout still works; "viewed" just isn't remembered
@@ -911,6 +922,9 @@ def antigravity_sessions():
         else:
             # Same rule as the app's own unread dot: changed after you last viewed it, or marked unread.
             status = finish("idle", updated, 0 if marked_unread else (viewed_ms or updated), "antigravity", cid)
+        folder = antigravity_folder(uris)
+        if folder:
+            antigravity_folder_of[cid] = folder
         out.append({
             "app": "antigravity", "id": cid, "title": title,
             **folder_project(antigravity_folder(uris)),
@@ -924,8 +938,10 @@ def antigravity_sessions():
     return out
 
 
-# Antigravity's deep links can open a project but not one conversation, so remember each one's project.
+# Antigravity's deep links can open a project but not one conversation, so remember each one's project,
+# and its folder for "current projects".
 _antigravity_projects = {}
+antigravity_folder_of = {}  # conversation id -> its folder
 
 
 def antigravity_link(sid):
@@ -933,6 +949,53 @@ def antigravity_link(sid):
     if re.fullmatch(r"[0-9a-f-]{36}", project):
         return f"antigravity://open?project={project}"
     return "antigravity://open"
+
+
+# ---------------------------------------------------------------- entering a project ("current projects")
+
+# Each returns (url to open, optional (bundle id, in-app link path to press)) for a folder, or None if it can't.
+def enter_claude(folder, pin):
+    return f"claude://code/new?folder={urllib.parse.quote(folder, safe='')}", None
+
+
+def enter_codex(folder, pin):
+    return "codex://threads/new", None  # Codex's links can't name a folder: a new thread where Codex last was
+
+
+def enter_antigravity(folder, pin):
+    # Its link ignores the project, and the sidebar's project row only folds the list, so open the
+    # project's newest conversation by pressing its sidebar link, as a card click does.
+    try:
+        newest = next((s for s in antigravity_sessions() if antigravity_folder_of.get(s["id"]) == folder), None)
+    except Exception:
+        newest = None
+    if not newest:
+        return "antigravity://open", None
+    return link_for("antigravity", newest["id"]), ("com.google.antigravity", f"/c/{newest['id']}")
+
+
+def enter_cursor(folder, pin):
+    return None  # opened with `open -b`, see enter_project
+
+
+def enter_project(folder):
+    pin = STATE.pinned.get(folder)
+    if not pin or not os.path.isdir(folder):
+        return None
+    app = pin.get("app")
+    if app == "cursor":
+        path, _ = find_bundle("cursor")
+        subprocess.run(["open", "-a", str(path) if path else "Cursor", folder], check=False)
+        return f"cursor:{folder}"
+    spec = APPS.get(app) or {}
+    entered = spec["enter"](folder, pin) if "enter" in spec else None
+    if not entered:
+        return None
+    url, press = entered
+    subprocess.run(["open", url], check=False)
+    if press:
+        threading.Thread(target=press_in_app, args=press, daemon=True).start()
+    return url
 
 
 # ---------------------------------------------------------------- the apps
@@ -945,18 +1008,19 @@ def antigravity_link(sid):
 #   bundles  where to find the installed app: bundle ids (found anywhere via Spotlight) and .app names,
 #            plus an icon file inside Resources when the bundle's own icon isn't the right one
 #   press    optional (bundle id, path): after the link, press the in-app link to this path (see press_link)
+#   enter    optional: how to open a folder there, for "current projects" (see enter_project)
 #   letter, color   badge shown when the app's icon can't be read
 APPS = {
     "codex": {
         "name": "Codex", "reader": codex_sessions, "id": r"[0-9a-f-]{36}",
-        "link": "codex://threads/{id}",
+        "link": "codex://threads/{id}", "enter": enter_codex,
         # Codex ships inside the ChatGPT desktop app; its own icon is app.icns there.
         "bundles": [{"ids": ["com.openai.codex"], "names": ["Codex.app", "ChatGPT.app"], "icon": "app.icns"}],
         "letter": "C", "color": "#0f8a6a",
     },
     "claude": {
         "name": "Claude", "reader": claude_sessions, "id": r"local_[A-Za-z0-9-]{1,64}",
-        "link": "claude://code/continue?session={id}",
+        "link": "claude://code/continue?session={id}", "enter": enter_claude,
         "bundles": [{"ids": ["com.anthropic.claudefordesktop"], "names": ["Claude.app"]}],
         "letter": "A", "color": "#c4623f",
     },
@@ -975,7 +1039,7 @@ APPS = {
     },
     "cursor": {
         "name": "Cursor", "reader": cursor_sessions, "id": r"bc-[0-9a-f-]{36}",
-        "link": "cursor://anysphere.cursor-deeplink/background-agent?bcId={id}",
+        "link": "cursor://anysphere.cursor-deeplink/background-agent?bcId={id}", "enter": enter_cursor,
         "bundles": [{"ids": ["com.todesktop.230313mzl4w4u92"], "names": ["Cursor.app"]}],
         "letter": "Cu", "color": "#26251e",
     },
@@ -983,6 +1047,7 @@ APPS = {
         "name": "Antigravity", "reader": antigravity_sessions, "id": r"[0-9a-f-]{36}",
         "link": antigravity_link,  # brings Antigravity forward; no link reaches one conversation yet,
         "press": ("com.google.antigravity", "/c/{id}"),  # so then its sidebar link to the conversation is pressed
+        "enter": enter_antigravity,
         "bundles": [{"ids": ["com.google.antigravity"], "names": ["Antigravity.app"]}],
         "letter": "Ag", "color": "#3c6fd8",
     },
@@ -1121,7 +1186,8 @@ def demo_sessions(lang):
         out.append({
             "app": app, "id": f"demo-{i}", "title": title[en],
             "source": project or "", "sourceType": kind,
-            "projectKey": f"{kind}:{project}", "projectName": project or "",
+            "projectKey": f"folder:/demo/{project}" if kind == "folder" else f"{kind}:{project}",
+            "projectName": project or "",
             "projectKind": {"group": "group", "bot": "bots", "nofolder": "nofolder"}.get(kind, "folder"),
             "preview": preview[en] if preview else "", "updatedAt": t - ago * minute,
             "runningSince": t - ago * minute if status == "running" else 0,
@@ -1137,9 +1203,31 @@ def apps_meta():
     return {k: {"name": a["name"], "letter": a["letter"], "color": a["color"]} for k, a in APPS.items()}
 
 
+# Demo pins live in memory only, so a demo never shows or changes your real ones.
+DEMO_PINS = {"/demo/acme-web": {"name": "acme-web", "app": "claude"},
+             "/demo/acme-api": {"name": "acme-api", "app": "antigravity"}}
+
+
+def pins_store():
+    return DEMO_PINS if DEMO else STATE.pinned
+
+
+def enter_apps():
+    """Apps that can open a folder and are installed (all of them in the demo)."""
+    best_first = ["claude", "antigravity", "cursor"]  # these open the folder itself; Codex only a new thread
+    apps = [k for k, a in APPS.items() if "enter" in a and (DEMO or find_bundle(k)[0])]
+    return sorted(apps, key=lambda k: best_first.index(k) if k in best_first else len(best_first))
+
+
+def pinned_meta():
+    return [{"folder": f, "name": p.get("name") or Path(f).name, "app": p.get("app", "")}
+            for f, p in pins_store().items()]
+
+
 def collect(lang="zh"):
     if DEMO:
-        return {"sessions": demo_sessions(lang), "errors": {}, "apps": apps_meta(), "generatedAt": now_ms(), "demo": True}
+        return {"sessions": demo_sessions(lang), "errors": {}, "apps": apps_meta(), "generatedAt": now_ms(), "demo": True,
+                "pinned": pinned_meta(), "enterApps": enter_apps()}
     sessions, errors = [], {}
     for key, spec in APPS.items():
         try:
@@ -1150,7 +1238,8 @@ def collect(lang="zh"):
             errors[key] = f"unrecognized data format ({e}); the app may have updated"
         except Exception as e:  # one broken source shouldn't blank the page
             errors[key] = f"{type(e).__name__}: {e}"
-    return {"sessions": sessions, "errors": errors, "apps": apps_meta(), "generatedAt": now_ms()}
+    return {"sessions": sessions, "errors": errors, "apps": apps_meta(), "generatedAt": now_ms(),
+            "pinned": pinned_meta(), "enterApps": enter_apps()}
 
 
 ICON_PATH = re.compile(r"/icon/([a-z]+)\.png")
@@ -1186,16 +1275,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/api/open", "/api/seen"):
+        if self.path not in ("/api/open", "/api/seen", "/api/pin", "/api/enter"):
             return self.send(404, {"error": "not found"})
         # Only accept same-origin requests so other web pages can't drive this.
         origin = self.headers.get("Origin", "")
         if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
             return self.send(403, {"error": "bad origin"})
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if not isinstance(body, dict):
+                raise TypeError
+        except (ValueError, TypeError):
+            return self.send(400, {"error": "bad request"})
+        if self.path in ("/api/pin", "/api/enter"):
+            return self.project_action(body)
         if DEMO:  # nothing to open or remember for made-up conversations
             return self.send(200, {"ok": True, "demo": True})
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             app, sid = body["app"], str(body["id"])
             spec = APPS[app]
         except (ValueError, KeyError, TypeError):
@@ -1210,6 +1306,36 @@ class Handler(BaseHTTPRequestHandler):
         if "press" in spec:
             threading.Thread(target=press_link, args=(app, sid), daemon=True).start()
         self.send(200, {"ok": True, "url": url})
+
+    def project_action(self, body):
+        """Pin or unpin a folder as a current project (/api/pin), or open it in its app (/api/enter)."""
+        folder = body.get("folder")
+        if not isinstance(folder, str) or not folder.startswith("/") or "\x00" in folder:
+            return self.send(400, {"error": "bad folder"})
+        folder = os.path.normpath(folder)
+        if self.path == "/api/enter":
+            if DEMO:
+                return self.send(200, {"ok": True, "demo": True})
+            url = enter_project(folder)
+            return self.send(200, {"ok": True, "url": url}) if url else self.send(404, {"error": "can't open"})
+        if not body.get("pinned"):
+            if DEMO:
+                DEMO_PINS.pop(folder, None)
+            else:
+                STATE.pin(folder, None)
+            return self.send(200, {"ok": True})
+        app = body.get("app")
+        if app not in enter_apps():
+            return self.send(400, {"error": "bad app"})
+        if not DEMO and not os.path.isdir(folder):
+            return self.send(400, {"error": "no such folder"})
+        name = str(body.get("name") or Path(folder).name)[:80]
+        entry = {"name": name, "app": app}
+        if DEMO:
+            DEMO_PINS[folder] = entry
+        else:
+            STATE.pin(folder, entry)
+        self.send(200, {"ok": True})
 
 
 def running_hub(port):
@@ -1280,12 +1406,16 @@ def press_link(app, sid):
 
     Runs after the app's link has brought it forward. Needs Accessibility access for Agent Hub (or the
     terminal running it); macOS is asked once per run. Without it, the app just stays where its link left it."""
-    global _asked_accessibility
     bundle, path = APPS[app]["press"]
+    press_in_app(bundle, path.format(id=sid))
+
+
+def press_in_app(bundle, path):
+    global _asked_accessibility
     binary = island_binary()
     if not binary:
         return
-    cmd = [str(binary), "--press-link", bundle, path.format(id=sid)]
+    cmd = [str(binary), "--press-link", bundle, path]
     if not _asked_accessibility:
         _asked_accessibility = True
         cmd.append("--prompt")

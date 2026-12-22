@@ -5,7 +5,7 @@
 // hub's /api/sessions every few seconds and quits when the hub does.
 // Hover to see the list, click a row to jump into that conversation.
 //
-// `agent-hub-island --press-link <bundle id> <path> [--prompt]` instead presses the link to <path>
+// `agent-hub-island --press-link <bundle id> <path[?query]> [--prompt]` instead presses the link to <path>
 // in that app's window and exits: for apps like Antigravity, whose URL scheme can't open one
 // conversation but whose sidebar links can. It needs Accessibility access; --prompt asks for it.
 // Exit status: 0 pressed, 2 no Accessibility access, 3 link not found, 4 press failed.
@@ -19,15 +19,23 @@ func axValue(_ element: AXUIElement, _ name: String) -> AnyObject? {
     return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
 }
 
-func findLink(to path: String, in element: AXUIElement, depth: Int, budget: inout Int) -> AXUIElement? {
+/// A link matches when its path is the wanted one and it has every query item the wanted one names.
+func linkMatches(_ url: URL?, _ wanted: URLComponents) -> Bool {
+    guard let url = url, let have = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return false }
+    let path = have.path.isEmpty ? "/" : have.path
+    guard path == (wanted.path.isEmpty ? "/" : wanted.path) else { return false }
+    let items = have.queryItems ?? []
+    return (wanted.queryItems ?? []).allSatisfy { items.contains($0) }
+}
+
+func findLink(to wanted: URLComponents, in element: AXUIElement, depth: Int, budget: inout Int) -> AXUIElement? {
     budget -= 1
     if depth > 80 || budget < 0 { return nil }
     if (axValue(element, kAXRoleAttribute) as? String) == "AXLink", let target = axValue(element, "AXURL") {
-        let url = (target as? URL) ?? URL(string: "\(target)")
-        if url?.path == path { return element }
+        if linkMatches((target as? URL) ?? URL(string: "\(target)"), wanted) { return element }
     }
     for child in (axValue(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
-        if let hit = findLink(to: path, in: child, depth: depth + 1, budget: &budget) { return hit }
+        if let hit = findLink(to: wanted, in: child, depth: depth + 1, budget: &budget) { return hit }
     }
     return nil
 }
@@ -35,6 +43,7 @@ func findLink(to path: String, in element: AXUIElement, depth: Int, budget: inou
 func pressLink(bundleID: String, path: String, prompt: Bool) -> Int32 {
     let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary
     guard AXIsProcessTrustedWithOptions(options) else { return 2 }
+    guard let wanted = URLComponents(string: path) else { return 3 }
     let deadline = Date().addingTimeInterval(5)  // the app may still be opening its window
     repeat {
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
@@ -44,7 +53,7 @@ func pressLink(bundleID: String, path: String, prompt: Bool) -> Int32 {
             let focused = axValue(root, kAXFocusedWindowAttribute).map { [$0 as! AXUIElement] } ?? []
             for window in focused + ((axValue(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []) {
                 var budget = 30000
-                if let link = findLink(to: path, in: window, depth: 0, budget: &budget) {
+                if let link = findLink(to: wanted, in: window, depth: 0, budget: &budget) {
                     return AXUIElementPerformAction(link, kAXPressAction as CFString) == .success ? 0 : 4
                 }
             }
@@ -68,6 +77,8 @@ let ear: CGFloat = 6        // the little outward flare where the island meets t
 let wing: CGFloat = 44      // width added on each side of the notch when compact
 let rowH: CGFloat = 40
 let maxRows = 6
+let pinPaneW: CGFloat = 190   // the current-projects pane on the left of the open island
+let listPaneW: CGFloat = 400
 let spring = Animation.spring(response: 0.38, dampingFraction: 0.78)
 
 let waitColor = Color(hex: "#e8a43a"), unseenColor = Color(hex: "#4cc184"), runColor = Color(hex: "#5b9cf0")
@@ -79,12 +90,21 @@ struct Session: Decodable, Equatable {
     let status: String
     let preview: String?
     let projectName: String?
+    let projectKey: String?
     let updatedAt: Double
     var key: String { app + ":" + id }
 }
 
+/// A "current project" pinned on the board: a folder and the app that opens it.
+struct Pin: Decodable, Equatable {
+    let folder: String
+    let name: String
+    let app: String
+    var projectKey: String { "folder:" + folder }
+}
+
 struct AppMeta: Decodable { let name: String; let letter: String; let color: String }
-struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta] }
+struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta]; let pinned: [Pin]? }
 
 struct Geo: Equatable {
     var notchW: CGFloat = 0
@@ -101,19 +121,28 @@ final class Hub: ObservableObject {
     @Published var apps: [String: AppMeta] = [:]
     @Published var icons: [String: NSImage] = [:]
     @Published var banner: Session?
-    @Published var hovering = false
+    @Published var hovering = false {
+        didSet { if !hovering { focus = nil } }
+    }
     @Published var geo = Geo()
+    @Published var pins: [Pin] = []
+    @Published var focus: String?      // projectKey of the pinned project hovered on the left; nil = all
 
     private var known: Set<String>?   // waiting/unseen keys from the last poll; nil until the first one
     private var iconTried: Set<String> = []
     private var misses = 0
     private var bannerTimer: Timer?
 
-    var listed: [Session] { Array((waiting + unseen + running).prefix(maxRows)) }
-    var total: Int { waiting.count + unseen.count + running.count }
+    var active: [Session] { waiting + unseen + running }
+    var shown: [Session] { focus.map { key in active.filter { $0.projectKey == key } } ?? active }
+    var listed: [Session] { Array(shown.prefix(maxRows)) }
+    var total: Int { active.count }
+    func count(_ pin: Pin) -> Int { active.filter { $0.projectKey == pin.projectKey }.count }
+    func waits(_ pin: Pin) -> Bool { waiting.contains { $0.projectKey == pin.projectKey } }
 
     var mode: Mode {
-        if total == 0 { return .hidden }
+        // With pinned projects the island stays reachable even when nothing is running.
+        if total == 0 && pins.isEmpty { return .hidden }
         return hovering || banner != nil ? .expanded : .compact
     }
 
@@ -123,8 +152,12 @@ final class Hub: ObservableObject {
         case .hidden: return CGSize(width: geo.notchW + 2 * ear, height: geo.notchH)
         case .compact: return CGSize(width: compactW, height: geo.notchH)
         case .expanded:
-            let content = hovering ? CGFloat(listed.count) * (rowH + 2) + 30 + 12 : 56 + 12
-            return CGSize(width: max(compactW, 400), height: geo.notchH + content)
+            guard hovering else { return CGSize(width: max(compactW, 400), height: geo.notchH + 56 + 12) }
+            let listRows = max(listed.count, 1)
+            let pinRows = pins.isEmpty ? 0 : min(pins.count + 1, maxRows) // + "All"
+            let content = CGFloat(max(listRows, pinRows)) * (rowH + 2) + 30 + 12
+            let width = pins.isEmpty ? max(compactW, listPaneW) : max(compactW, pinPaneW + listPaneW + 2 * ear + 16)
+            return CGSize(width: width, height: geo.notchH + content)
         }
     }
 
@@ -154,6 +187,9 @@ final class Hub: ObservableObject {
         let r = recent.filter { $0.status == "running" }
         apps = p.apps
         for app in p.apps.keys where !iconTried.contains(app) { loadIcon(app) }
+        let newPins = p.pinned ?? []
+        if newPins != pins { withAnimation(spring) { pins = newPins } }
+        if let f = focus, !pins.contains(where: { $0.projectKey == f }) { focus = nil }
 
         // Pop the island open for anything that newly needs you.
         let now = Set((w + u).map { $0.key + ":" + $0.status })
@@ -190,6 +226,14 @@ final class Hub: ObservableObject {
             DispatchQueue.main.async { self.poll() }
         }.resume()
         withAnimation(spring) { banner = nil }
+    }
+
+    func enter(_ pin: Pin) {
+        var req = URLRequest(url: URL(string: "\(base)/api/enter")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["folder": pin.folder])
+        URLSession.shared.dataTask(with: req).resume()
     }
 
     func openBoard() {
@@ -325,6 +369,44 @@ struct Row: View {
     }
 }
 
+struct PinRow: View {
+    let pin: Pin?          // nil = the "All" row
+    @ObservedObject var hub: Hub
+    @State private var hover = false
+
+    var selected: Bool { hub.focus == pin?.projectKey }
+
+    var body: some View {
+        let n = pin.map { hub.count($0) } ?? hub.total
+        HStack(spacing: 8) {
+            if let pin = pin {
+                AppIcon(app: pin.app, hub: hub, size: 18)
+                Text(pin.name).font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
+            } else {
+                Image(systemName: "square.stack").font(.system(size: 13)).foregroundColor(.white.opacity(0.7)).frame(width: 18)
+                Text(L("全部", "All")).font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.85))
+            }
+            Spacer(minLength: 4)
+            if n > 0 {
+                HStack(spacing: 4) {
+                    if let pin = pin, hub.waits(pin) { Circle().fill(waitColor).frame(width: 6, height: 6) }
+                    Text("\(n)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundColor(.white.opacity(0.6))
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: rowH)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(selected ? 0.14 : hover ? 0.08 : 0)))
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hover = inside
+            if inside { withAnimation(.easeOut(duration: 0.15)) { hub.focus = pin?.projectKey } }
+        }
+        .onTapGesture { if let pin = pin { hub.enter(pin) } }
+        .help(pin.map { L("进入 \($0.name)", "Open \($0.name)") } ?? "")
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var hub: Hub
 
@@ -339,7 +421,10 @@ struct IslandView: View {
 
     var rightWing: some View {
         HStack(spacing: 3) {
-            if !hub.waiting.isEmpty {
+            if hub.total == 0 {
+                // Only pinned projects: a quiet marker that the island opens to them.
+                Image(systemName: "folder").font(.system(size: 12)).foregroundColor(.white.opacity(0.45))
+            } else if !hub.waiting.isEmpty {
                 Pulse(color: waitColor)
                 Text("\(hub.waiting.count)").foregroundColor(waitColor)
             } else if !hub.unseen.isEmpty {
@@ -354,7 +439,7 @@ struct IslandView: View {
     }
 
     var footer: some View {
-        let more = hub.total - hub.listed.count
+        let more = hub.shown.count - hub.listed.count
         let counts = [
             hub.waiting.isEmpty ? nil : "\(hub.waiting.count) \(L("需要你", "need you"))",
             hub.unseen.isEmpty ? nil : "\(hub.unseen.count) \(L("刚完成", "finished"))",
@@ -387,7 +472,26 @@ struct IslandView: View {
             if mode == .expanded {
                 VStack(spacing: 2) {
                     if hub.hovering {
-                        ForEach(hub.listed, id: \.key) { Row(s: $0, hub: hub) }
+                        HStack(alignment: .top, spacing: 8) {
+                            if !hub.pins.isEmpty {
+                                VStack(spacing: 2) {
+                                    PinRow(pin: nil, hub: hub)
+                                    ForEach(hub.pins.prefix(maxRows - 1), id: \.folder) { PinRow(pin: $0, hub: hub) }
+                                }
+                                .frame(width: pinPaneW)
+                                Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1).padding(.vertical, 4)
+                            }
+                            VStack(spacing: 2) {
+                                if hub.listed.isEmpty {
+                                    Text(hub.focus == nil ? L("没有进行中的对话", "Nothing running")
+                                                          : L("这个项目没有进行中的对话，点左边进入", "Nothing running here. Click it to open"))
+                                        .font(.system(size: 12)).foregroundColor(.white.opacity(0.5))
+                                        .frame(maxWidth: .infinity, minHeight: rowH)
+                                }
+                                ForEach(hub.listed, id: \.key) { Row(s: $0, hub: hub) }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
                         footer
                     } else if let b = hub.banner {
                         Row(s: b, hub: hub, big: true)
@@ -458,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hub.geo = geo
         top = f.maxY
-        let w: CGFloat = 520, h = geo.notchH + CGFloat(maxRows) * (rowH + 2) + 60
+        let w: CGFloat = pinPaneW + listPaneW + 80, h = geo.notchH + CGFloat(maxRows) * (rowH + 2) + 60
         panel.setFrame(NSRect(x: centerX - w / 2, y: f.maxY - h, width: w, height: h), display: true)
     }
 

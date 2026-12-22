@@ -97,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let editItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: ""); editItem.submenu = edit; main.addItem(editItem)
 
         let view = NSMenu(title: "窗口")
+        view.addItem(menuItem("显示主窗口", #selector(showWindow), "0"))
         view.addItem(menuItem("刷新", #selector(reload), "r"))
         view.addItem(menuItem("在浏览器中打开", #selector(openBrowser)))
         view.addItem(NSMenuItem(title: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
@@ -249,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         if (error as NSError).code != NSURLErrorCancelled { showFailure("无法打开面板：\(error.localizedDescription)") }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Closing the window only hides it: the service and the island keep running until ⌘Q.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { quitting = true; stopChildren(); log("Application quit") }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window?.makeKeyAndOrderFront(nil); return true
@@ -262,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func reload() { webView?.reload() }
     @objc private func openLog() { NSWorkspace.shared.open(logURL) }
+    @objc private func showWindow() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     @objc private func openBrowser() { if let endpoint = endpoint { NSWorkspace.shared.open(endpoint) } }
     @objc private func toggleIsland() {
         let enabled = !UserDefaults.standard.bool(forKey: "showIsland")
