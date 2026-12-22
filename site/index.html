@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Hub：一眼看清哪个 AI agent 在等你</title>
-<meta name="description" content="把 Codex、Claude、Grok Bot、WorkBuddy 和 Cursor 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。">
+<meta name="description" content="把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="assets/favicon.png">
 <link rel="alternate" hreflang="zh-CN" href="https://sagezhzhz.github.io/agent-hub/?lang=zh">
@@ -214,7 +214,7 @@ footer { padding: 72px 0 40px; }
   <div class="wrap">
     <div class="chip" data-chip aria-hidden="true"><span class="dot" style="background:var(--wait)"></span><span>3 个对话在等你</span></div>
     <h1 data-en="See which agent&lt;br&gt;is waiting on you">一眼看清，<br><span class="nb">哪个 agent</span> <span class="nb">在等你</span></h1>
-    <p class="sub" data-en="Conversations from Codex, Claude, Grok Bot, WorkBuddy and Cursor on one local board. Click a card to jump back in.">Codex、Claude、Grok Bot、WorkBuddy 和 Cursor 的对话，排进同一块本地看板。点一下卡片，回到那个对话。</p>
+    <p class="sub" data-en="Conversations from Codex, Claude, Grok Bot, WorkBuddy, Cursor and Antigravity on one local board. Click a card to jump back in.">Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话，排进同一块本地看板。点一下卡片，回到那个对话。</p>
     <div class="cta">
       <a class="btn btn-p" data-dmg href="https://github.com/sagezhzhz/agent-hub/releases/latest" data-en="Download for macOS">下载 macOS 版</a>
       <a class="btn btn-g" href="https://github.com/sagezhzhz/agent-hub" data-en="View source">查看源码</a>
@@ -235,6 +235,7 @@ footer { padding: 72px 0 40px; }
     <li><img class="ic" src="assets/grok.png" alt="">Grok Bot</li>
     <li><img class="ic" src="assets/workbuddy.png" alt="">WorkBuddy</li>
     <li><img class="ic" src="assets/cursor.png" alt="">Cursor</li>
+    <li><img class="ic" src="assets/antigravity.png" alt="">Antigravity</li>
   </ul>
 </section>
 
@@ -325,6 +326,7 @@ footer { padding: 72px 0 40px; }
       <div class="path"><img class="ic" src="assets/grok.png" alt=""><span>~/Library/…/Grok Bot</span><em data-en="Read-only">只读</em></div>
       <div class="path"><img class="ic" src="assets/workbuddy.png" alt=""><span>~/.workbuddy-ai</span><em data-en="Read-only">只读</em></div>
       <div class="path"><img class="ic" src="assets/cursor.png" alt=""><span>~/Library/…/Cursor</span><em data-en="Read-only">只读</em></div>
+      <div class="path"><img class="ic" src="assets/antigravity.png" alt=""><span>~/.gemini/antigravity</span><em data-en="Read-only">只读</em></div>
       <div class="to"><span data-en="Shown only on your local board">只在本机面板显示</span><code>127.0.0.1:47321</code></div>
     </div>
   </div>
@@ -351,7 +353,7 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
       <a class="btn btn-p" data-dmg href="https://github.com/sagezhzhz/agent-hub/releases/latest" data-en="Download for macOS">下载 macOS 版</a>
     </div>
     <div>
-      <details name="faq" open><summary data-en="Which apps are supported?">支持哪些应用？</summary><p data-en="Codex in the ChatGPT desktop app, sessions on the Code page of the Claude desktop app, Grok Bot, WorkBuddy, and cloud agents in Cursor&#x27;s Agents window. Regular Claude chats live in the cloud and local conversations in the Cursor editor aren&#x27;t supported yet, so neither appears.">ChatGPT 桌面版里的 Codex、Claude 桌面版 Code 页面的会话、Grok Bot、WorkBuddy，以及 Cursor Agents 窗口里的云端 agent。Claude 的普通聊天记录存在云端，Cursor 编辑器里的本地对话暂不支持，这两类不会显示。</p></details>
+      <details name="faq" open><summary data-en="Which apps are supported?">支持哪些应用？</summary><p data-en="Codex in the ChatGPT desktop app, sessions on the Code page of the Claude desktop app, Grok Bot, WorkBuddy, cloud agents in Cursor&#x27;s Agents window, and the Antigravity desktop app. Regular Claude chats live in the cloud and local conversations in the Cursor editor aren&#x27;t supported yet, so neither appears.">ChatGPT 桌面版里的 Codex、Claude 桌面版 Code 页面的会话、Grok Bot、WorkBuddy、Cursor Agents 窗口里的云端 agent，以及 Antigravity 桌面应用。Claude 的普通聊天记录存在云端，Cursor 编辑器里的本地对话暂不支持，这两类不会显示。</p></details>
       <details name="faq"><summary data-en="Are my conversations uploaded?">我的对话会被上传吗？</summary><p data-en="No. Reading and display happen on your Mac, the server listens only on 127.0.0.1, and no app&#x27;s data is changed. The only network activity is the desktop app&#x27;s auto-update, which asks GitHub for new versions and sends none of your conversations. Running from source doesn&#x27;t do this.">不会。读取和展示都在本机完成，服务只监听 127.0.0.1，也不会修改任何应用的数据。唯一的联网行为来自桌面版的自动更新：它会向 GitHub 检查新版本，不包含你的对话。从源码运行时没有这一项。</p></details>
       <details name="faq"><summary data-en="Why don&#x27;t Codex sessions appear under Needs you?">为什么 Codex 的会话不会出现在「需要你处理」？</summary><p data-en="Codex doesn&#x27;t record locally that it&#x27;s waiting for your approval. It has no reliable read marker either, so a session counts as viewed once you open it from the board.">Codex 的本地数据里没有「等你批准操作」这项记录。同样，Codex 没有可靠的已读标记，所以「已看」以你从面板打开的记录为准。</p></details>
       <details name="faq"><summary data-en="Does it support Intel Macs or Windows?">支持 Intel Mac 或 Windows 吗？</summary><p data-en="The installer currently supports Apple Silicon Macs on macOS 13 or later. There&#x27;s no Intel Mac or Windows build yet.">安装包目前只支持 Apple Silicon（M 系列）Mac，macOS 13 及以上，暂未提供 Intel Mac 或 Windows 版本。</p></details>
@@ -408,7 +410,7 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
 <script>
 (() => {
   // Bump this when a new release ships; every download button follows it.
-  const VERSION = '1.0.6';
+  const VERSION = '1.0.7';
   const dmg = `https://github.com/sagezhzhz/agent-hub/releases/download/v${VERSION}/Agent-Hub-${VERSION}-macOS-arm64.dmg`;
   document.querySelectorAll('[data-dmg]').forEach(a => a.href = dmg);
   document.querySelector('[data-year]').textContent = new Date().getFullYear();
@@ -427,8 +429,8 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
     en: [['var(--wait)', '3 agents need you'], ['var(--done)', '4 just finished'], ['var(--run)', '4 still running']],
   };
   const META = {
-    zh: ['Agent Hub：一眼看清哪个 AI agent 在等你', '把 Codex、Claude、Grok Bot、WorkBuddy 和 Cursor 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。'],
-    en: ['Agent Hub: see which AI agent is waiting on you', 'One local board for your conversations in Codex, Claude, Grok Bot, WorkBuddy and Cursor. Open source and local. Click a card to jump back in.'],
+    zh: ['Agent Hub：一眼看清哪个 AI agent 在等你', '把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。'],
+    en: ['Agent Hub: see which AI agent is waiting on you', 'One local board for your conversations in Codex, Claude, Grok Bot, WorkBuddy, Cursor and Antigravity. Open source and local. Click a card to jump back in.'],
   };
   let lang = 'zh', lineIndex = 0;
   const safeStore = { get() { try { return localStorage.getItem('hub.site.lang'); } catch { return null; } }, set(v) { try { localStorage.setItem('hub.site.lang', v); } catch {} } };
