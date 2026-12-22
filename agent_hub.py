@@ -35,6 +35,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime
@@ -657,12 +658,286 @@ def cursor_sessions():
     return out[:LIMIT_PER_APP]
 
 
+# ---------------------------------------------------------------- Antigravity
+
+# The Antigravity desktop app (Agent Manager) keeps a summary row per conversation, one SQLite file
+# of steps per conversation, and your per-conversation view state as small text protos.
+ANTIGRAVITY_HOME = HOME / ".gemini" / "antigravity"
+ANTIGRAVITY_BUSY = ("CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY", "CASCADE_RUN_STATUS_CANCELING")
+ANTIGRAVITY_TIME = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?")
+
+
+def antigravity_ms(ts):
+    """Go's sqlite timestamps ("2026-12-22 05:11:16.0736+00:00"); 0001-01-01 means never."""
+    m = ANTIGRAVITY_TIME.match(ts or "")
+    if not m or m.group(1).startswith("0001"):
+        return 0
+    frac = (m.group(3) or "0")[:6].ljust(6, "0")
+    tz = (m.group(4) or "+00:00").replace("Z", "+00:00")
+    if ":" not in tz:
+        tz = tz[:3] + ":" + tz[3:]
+    return iso_ms(f"{m.group(1)}T{m.group(2)}.{frac}{tz}")
+
+
+def antigravity_annotations(cid):
+    """(title you gave it, ms you last viewed it, marked unread, archived) from annotations/<id>.pbtxt."""
+    try:
+        text = (ANTIGRAVITY_HOME / "annotations" / f"{cid}.pbtxt").read_text(errors="replace")
+    except OSError:
+        return "", 0, False, False
+    title = re.search(r'(?:^|\s)title:\s*"((?:[^"\\]|\\.)*)"', text)
+    viewed = re.search(r"last_user_view_time:\s*\{\s*seconds:\s*(\d+)(?:\s+nanos:\s*(\d+))?", text)
+    viewed_ms = int(viewed.group(1)) * 1000 + int(viewed.group(2) or 0) // 1_000_000 if viewed else 0
+    flag = lambda name: re.search(rf"(?:^|\s){name}:\s*true", text) is not None
+    title = re.sub(r"\\(.)", r"\1", title.group(1)) if title else ""
+    return title, viewed_ms, flag("marked_as_unread"), flag("archived")
+
+
+# Antigravity keeps protobufs in its SQLite rows. These read just the few fields below, by number
+# (CascadeTrajectorySummary, gemini_coder.Step and the interaction specs in the app's own schema).
+def pb_fields(buf):
+    """[(field number, value)] of one protobuf message; [] if it isn't one."""
+    out, i, n = [], 0, len(buf or b"")
+    try:
+        while i < n:
+            key, i = _pb_varint(buf, i)
+            num, wire = key >> 3, key & 7
+            if wire == 0:
+                val, i = _pb_varint(buf, i)
+            elif wire == 2:
+                size, i = _pb_varint(buf, i)
+                val, i = buf[i:i + size], i + size
+            elif wire in (1, 5):
+                size = 8 if wire == 1 else 4
+                val, i = buf[i:i + size], i + size
+            else:
+                return []
+            out.append((num, val))
+    except IndexError:
+        return []
+    return out
+
+
+def _pb_varint(buf, i):
+    val = shift = 0
+    while True:
+        byte = buf[i]
+        i += 1
+        val |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return val, i
+
+
+def pb_all(buf, num):
+    return [v for n, v in pb_fields(buf) if n == num]
+
+
+def pb_get(buf, *path):
+    """The first value at a path of field numbers, or None."""
+    for num in path:
+        vals = pb_all(buf, num) if isinstance(buf, bytes) else []
+        if not vals:
+            return None
+        buf = vals[0]
+    return buf
+
+
+def pb_text(buf, *path):
+    val = pb_get(buf, *path)
+    return val.decode("utf-8", "replace").strip() if isinstance(val, bytes) else ""
+
+
+def antigravity_questions(spec):
+    """'Question? (option / option)' lines from an AskQuestionEntry list."""
+    lines = []
+    for entry in pb_all(spec, 1):
+        question = pb_text(entry, 1)
+        options = [pb_text(o, 2) for o in pb_all(entry, 2)]
+        options = [o for o in options if o]
+        if question:
+            lines.append(question + (f"（{' / '.join(options[:4])}）" if options else ""))
+    return "\n".join(lines)
+
+
+def antigravity_asks(raw):
+    """What the conversation is waiting on you for, from its summary: (kind, text) or None.
+
+    kind is "question" (it asked you something), "approval" (a command, file or permission to allow)
+    or "review" (it stopped for you to review its plan or work)."""
+    for waiting in pb_all(raw, 8):  # waiting_steps: what the app itself flags as needing you
+        step = pb_get(waiting, 1) or b""
+        asked = pb_get(step, 154)  # ask_question step
+        if asked is not None:
+            return "question", antigravity_questions(asked)
+        interaction = pb_get(step, 56) or b""
+        if pb_get(interaction, 22) is not None:  # ask_question
+            return "question", antigravity_questions(pb_get(interaction, 22))
+        if pb_get(interaction, 20) is not None:  # elicitation from an MCP server
+            return "question", pb_text(interaction, 20, 3)
+        permission = pb_get(interaction, 21)
+        if permission is not None:
+            text = (pb_text(permission, 5) or pb_text(permission, 4)
+                    or " ".join(t for t in (pb_text(permission, 1, 1), pb_text(permission, 1, 2)) if t))
+            return "approval", text
+        if pb_get(interaction, 19) is not None:  # file outside the workspace
+            return "approval", urllib.parse.unquote(pb_text(interaction, 19, 1).replace("file://", ""))
+        return "approval", ""
+    notify = pb_get(raw, 12)  # latest_notify_user_step
+    if notify is not None and pb_get(notify, 1, 94, 3) == 1:  # is_blocking
+        answered_at = pb_get(raw, 16) or 0  # last_user_input_step_index
+        if (pb_get(notify, 2) or 0) > answered_at:
+            return "review", first_line(pb_text(notify, 1, 94, 2))
+    return None
+
+
+ANTIGRAVITY_PLANNER_RESPONSE = 15  # CortexStepType.PLANNER_RESPONSE
+ANTIGRAVITY_QUESTION_SEC = 24 * 3600  # an unanswered question in a reply counts as "needs you" this long
+QUESTION_MARK = re.compile(r"[?？]")
+ASK_INTRO = re.compile(r"(告诉我|请(你)?(确认|选择|决定|回复|提供)|需要你(确认|提供|决定|选择))[^。.!！]*[:：]\s*$"
+                       r"|\b(let me know|tell me|please (confirm|choose|pick|decide))\b[^.!]*:\s*$", re.I)
+
+
+def antigravity_reply_question(cid):
+    """The question(s) the agent ended its last reply with, or "" if it didn't end on one."""
+    db = ANTIGRAVITY_HOME / "conversations" / f"{cid}.db"
+    if not db.exists():
+        return ""
+    try:
+        con = open_db(db)
+    except FormatError:
+        return ""
+    try:
+        row = con.execute("select step_type, step_payload from steps order by idx desc limit 1").fetchone()
+    except sqlite3.Error:
+        row = None
+    finally:
+        con.close()
+    if not row or row[0] != ANTIGRAVITY_PLANNER_RESPONSE or not isinstance(row[1], bytes):
+        return ""
+    text = pb_text(row[1], 20, 8) or pb_text(row[1], 20, 1)
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"\(\S+?\)|https?://\S+|\*\*", " ", strip_md_links(text)).replace("`", "")
+    # The closing part: the last paragraph, or the last list with the line that introduces it.
+    blocks = [b for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
+    tail = blocks[-1] if blocks else ""
+    if len(blocks) > 1 and re.match(r"\s*(\d+[.、)]|[-*•])\s", tail):
+        tail = blocks[-2] + "\n" + tail
+    lines = [re.sub(r"\s+", " ", re.sub(r"^\s*(\d+[.、)]|[-*•])\s*", "", line)).strip() for line in tail.splitlines()]
+    lines = [line for line in lines if line]
+    asked = [line for line in lines if QUESTION_MARK.search(line)]
+    # "Please tell me:" followed by a list asks for each item, question marks or not.
+    intro = next((i for i, line in enumerate(lines) if ASK_INTRO.search(line)), None)
+    if not asked and intro is not None and intro + 1 < len(lines):
+        asked = lines[intro:]
+    return "\n".join(a for a in asked if a)
+
+
+def antigravity_folder(uris):
+    try:
+        first = (json.loads(uris or "[]") or [""])[0]
+    except (ValueError, TypeError):
+        first = ""
+    if not first.startswith("file://"):
+        return ""
+    return urllib.parse.unquote(urllib.parse.urlparse(first).path)
+
+
+def antigravity_sessions():
+    db = ANTIGRAVITY_HOME / "conversation_summaries.db"
+    if not db.exists():
+        return []
+    con = open_db(db)
+    try:
+        cols = columns(con, "conversation_summaries")
+        need = {"conversation_id", "title", "last_modified_time", "status"}
+        if not need <= cols:
+            raise FormatError(f"conversation_summaries has no {', '.join(sorted(need - cols))}")
+        opt = lambda c, default="''": c if c in cols else default
+        # Subagents and side questions are nested under a parent conversation; the app doesn't list them.
+        where = [w for c, w in (("parent_conversation_id", "parent_conversation_id = ''"),
+                                ("nesting_depth", "nesting_depth = 0")) if c in cols]
+        rows = con.execute(
+            f"""select conversation_id, title, {opt('preview')}, last_modified_time, status,
+                       {opt('workspace_uris')}, {opt('project_id')}, {opt('not_fully_idle', '0')},
+                       {opt('killed', '0')}, {opt('last_user_input_time')}, {opt('raw_summary', 'null')}
+                from conversation_summaries {'where ' + ' and '.join(where) if where else ''}
+                order by last_modified_time desc limit ?""",
+            (LIMIT_PER_APP * 2,),  # some turn out archived
+        ).fetchall()
+        # A subagent waiting on you holds up its parent, so its question belongs on the parent's card.
+        child_asks = {}
+        if {"parent_conversation_id", "raw_summary"} <= cols:
+            parents = dict(con.execute(
+                "select conversation_id, parent_conversation_id from conversation_summaries"
+                " where parent_conversation_id != ''").fetchall())
+            for child, raw, child_killed in con.execute(
+                    f"select conversation_id, raw_summary, {opt('killed', '0')} from conversation_summaries"
+                    " where parent_conversation_id != '' and raw_summary is not null"):
+                asks = None if child_killed else antigravity_asks(raw)
+                if not asks:
+                    continue
+                root, hops = child, 0
+                while root in parents and hops < 8:
+                    root, hops = parents[root], hops + 1
+                child_asks.setdefault(root, asks)
+    finally:
+        con.close()
+
+    out = []
+    for cid, title, preview, modified, run_status, uris, project, not_idle, killed, last_input, raw in rows:
+        own_title, viewed_ms, marked_unread, archived = antigravity_annotations(cid)
+        if archived:
+            continue
+        updated = antigravity_ms(modified)
+        busy = not killed and (run_status in ANTIGRAVITY_BUSY or bool(not_idle))
+        title = first_line(own_title or title or preview)
+        preview = (preview or "").strip()
+        preview = "" if preview == title else preview[:400]
+        status, running_since, waiting_for = "idle", 0, ""
+        asks = None if killed else (antigravity_asks(raw) if isinstance(raw, bytes) else None) or child_asks.get(cid)
+        if not asks and not busy and not killed and now_ms() - updated < ANTIGRAVITY_QUESTION_SEC * 1000:
+            question = antigravity_reply_question(cid)
+            asks = ("question", question) if question else None
+        if asks:
+            status, (waiting_for, asked) = "waiting", asks
+            preview = asked[:400] if asked else preview
+        elif busy and now_ms() - updated < RUNNING_STALE_SEC * 1000:
+            status, running_since = "running", antigravity_ms(last_input) or updated
+        else:
+            # Same rule as the app's own unread dot: changed after you last viewed it, or marked unread.
+            status = finish("idle", updated, 0 if marked_unread else (viewed_ms or updated), "antigravity", cid)
+        out.append({
+            "app": "antigravity", "id": cid, "title": title,
+            **folder_project(antigravity_folder(uris)),
+            "preview": preview, "waitingFor": waiting_for,
+            "updatedAt": updated, "runningSince": running_since, "status": status,
+            "_project": project or "",
+        })
+        if len(out) >= LIMIT_PER_APP:
+            break
+    _antigravity_projects.update({s["id"]: s.pop("_project") for s in out})
+    return out
+
+
+# Antigravity's deep links can open a project but not one conversation, so remember each one's project.
+_antigravity_projects = {}
+
+
+def antigravity_link(sid):
+    project = _antigravity_projects.get(sid, "")
+    if re.fullmatch(r"[0-9a-f-]{36}", project):
+        return f"antigravity://open?project={project}"
+    return "antigravity://open"
+
+
 # ---------------------------------------------------------------- the apps
 
 # Everything Agent Hub knows about each app, in the order they're shown.
 #   reader   returns this app's sessions (or raises FormatError)
 #   id       ids that may be put into a link; anything else is refused
-#   link     deep link to one conversation; {scheme} is the first of `schemes` the installed app registers
+#   link     deep link to one conversation; {scheme} is the first of `schemes` the installed app registers.
+#            Or a function of the id, for apps whose link needs more than the id
 #   bundles  where to find the installed app: bundle ids (found anywhere via Spotlight) and .app names,
 #            plus an icon file inside Resources when the bundle's own icon isn't the right one
 #   letter, color   badge shown when the app's icon can't be read
@@ -698,6 +973,12 @@ APPS = {
         "link": "cursor://anysphere.cursor-deeplink/background-agent?bcId={id}",
         "bundles": [{"ids": ["com.todesktop.230313mzl4w4u92"], "names": ["Cursor.app"]}],
         "letter": "Cu", "color": "#26251e",
+    },
+    "antigravity": {
+        "name": "Antigravity", "reader": antigravity_sessions, "id": r"[0-9a-f-]{36}",
+        "link": antigravity_link,  # opens the conversation's project; no link reaches one conversation yet
+        "bundles": [{"ids": ["com.google.antigravity"], "names": ["Antigravity.app"]}],
+        "letter": "Ag", "color": "#3c6fd8",
     },
 }
 
@@ -754,6 +1035,8 @@ def bundle_schemes(path):
 
 def link_for(app, sid):
     spec = APPS[app]
+    if callable(spec["link"]):
+        return spec["link"](sid)
     scheme = ""
     if "schemes" in spec:
         path, _ = find_bundle(app)
@@ -822,6 +1105,10 @@ def demo_sessions(lang):
         ("cursor", ("修复 CI 里不稳定的测试", "Fix flaky tests in CI"), "acme-api", "folder", "unseen", 40, None),
         ("workbuddy", ("生成季度汇报 PPT", "Build the quarterly review deck"), "reports", "folder", "running", 5, None),
         ("workbuddy", ("对比三家供应商报价", "Compare three vendor quotes"), "reports", "folder", "idle", 300, None),
+        ("antigravity", ("定价页面 UI 设计", "Pricing page UI design"), "acme-web", "folder", "waiting", 6,
+         ("要运行 npm install 安装新依赖，可以吗？", "OK to run npm install for the new dependencies?")),
+        ("antigravity", ("同步 GitHub 仓库代码", "Sync the GitHub repository"), "acme-api", "folder", "running", 11, None),
+        ("antigravity", ("整理埋点事件清单", "List the analytics events"), "acme-web", "folder", "unseen", 33, None),
     ]
     out = []
     for i, (app, title, project, kind, status, ago, preview) in enumerate(rows):
@@ -833,6 +1120,7 @@ def demo_sessions(lang):
             "preview": preview[en] if preview else "", "updatedAt": t - ago * minute,
             "runningSince": t - ago * minute if status == "running" else 0,
             "status": status,
+            "waitingFor": "approval" if app == "antigravity" and status == "waiting" else "",
         })
     return out
 

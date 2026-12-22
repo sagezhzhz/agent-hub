@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md)
 
-One local dashboard for every AI agent conversation running in your **desktop apps** — Codex (ChatGPT app), Claude, Grok Bot, WorkBuddy and Cursor cloud agents — with click-to-jump back into the exact conversation.
+One local dashboard for every AI agent conversation running in your **desktop apps** — Codex (ChatGPT app), Claude, Grok Bot, WorkBuddy, Cursor cloud agents and Antigravity — with click-to-jump back into the exact conversation.
 
 When you have a dozen agents working across three apps, it's hard to tell which one is waiting for you, which just finished, and which is still running. Agent Hub reads each app's local data, sorts every conversation onto a status board, and opens the right conversation in the right app when you click a card.
 
@@ -29,7 +29,7 @@ Narrow the window and it turns into a single stacked list, so it can sit beside 
 
 - **Status board** — four columns: *Needs you* → *Just finished* (not opened yet) → *Running* → *Recent*.
 - **Project board** — Codex and Claude sessions from the same folder grouped together; Grok bots grouped by their team.
-- **Click to jump** — opens the conversation in its own app via the app's URL scheme (`codex://`, `claude://`, `grokbot://`, `workbuddy-ai://`, `cursor://`).
+- **Click to jump** — opens the conversation in its own app via the app's URL scheme (`codex://`, `claude://`, `grokbot://`, `workbuddy-ai://`, `cursor://`, `antigravity://`).
 - **Fits a sidebar** — 4 columns when wide, 2×2 at half screen, a single stacked column when narrowed beside your agent app.
 - **Notch island** — a Dynamic Island–style strip around the MacBook notch (top of the menu bar on other Macs) shows how many agents need you, pops open when one starts waiting or finishes, and lists them on hover; click a row to jump in. Prebuilt in the desktop app; when running from source, it needs Xcode Command Line Tools and macOS 12+ and is compiled once on first launch.
 - **Keyboard** — arrows to move, `Enter` to open, `Space` to peek at the last message, `U` to mark as viewed, `/` to search.
@@ -48,6 +48,7 @@ Narrow the window and it turns into a single stacked list, so it can sit beside 
   - **Grok Bot desktop app** (reads `~/Library/Application Support/Grok Bot`)
   - **WorkBuddy desktop app** (reads `~/.workbuddy-ai`, or `~/.workbuddy` for the China edition)
   - **Cursor** cloud agents from the Agents window (reads Cursor's cached agent list in `~/Library/Application Support/Cursor`). Local editor chats aren't listed yet.
+  - **Antigravity desktop app** (reads `~/.gemini/antigravity`)
 
 Apps you don't have are simply skipped.
 
@@ -73,11 +74,11 @@ Options:
 
 ## How statuses are worked out
 
-| Status | Codex | Claude | Grok Bot | WorkBuddy | Cursor |
-|---|---|---|---|---|---|
-| Running | last turn started and not finished | you sent a message and the turn hasn't ended | — | task is planning or working | agent is creating or running |
-| Needs you | not available in Codex's local data | session is waiting for input or confirmation | bot is awaiting your reply | task is waiting for your input | agent is waiting for you to act |
-| Just finished | finished after you last opened it from Agent Hub | finished after you last focused it in Claude | unread messages, or activity after you last viewed it | completed after you last opened it from Agent Hub | unread, or new activity after you last read it |
+| Status | Codex | Claude | Grok Bot | WorkBuddy | Cursor | Antigravity |
+|---|---|---|---|---|---|---|
+| Running | last turn started and not finished | you sent a message and the turn hasn't ended | — | task is planning or working | agent is creating or running | agent is working |
+| Needs you | not available in Codex's local data | session is waiting for input or confirmation | bot is awaiting your reply | task is waiting for your input | agent is waiting for you to act | it asked you a question (a question card, or a reply ending in a question in the last 24 h), or is waiting for your approval or review |
+| Just finished | finished after you last opened it from Agent Hub | finished after you last focused it in Claude | unread messages, or activity after you last viewed it | completed after you last opened it from Agent Hub | unread, or new activity after you last read it | marked unread, or changed after you last viewed it in Antigravity |
 
 Agent Hub remembers which finished conversations you opened (or marked with `U`) in `agent_hub_state.json` next to the script. Besides that, it only writes a cached PNG of each app's icon to `~/Library/Caches/agent-hub`. On first launch only the last 6 hours count as "just finished", so your history doesn't flood the column.
 
@@ -108,6 +109,7 @@ Each app is one reader function plus one entry in `APPS` in `agent_hub.py`; the 
 
 ## Limitations
 
+- Antigravity has no link to a single conversation yet, so clicking an Antigravity card opens the app at that conversation's project; pick the conversation there.
 - These apps don't publish an API for this. Agent Hub reads their local storage formats, which can change with any app update; when that happens a column may go empty until the reader is updated. Issues and PRs welcome.
 - Claude chat conversations live in the cloud, so only Claude **Code** sessions are listed.
 - Codex doesn't record "waiting for approval" locally, so Codex sessions never appear under *Needs you*.
@@ -119,7 +121,7 @@ The server listens on `127.0.0.1` only. The page can only ask it to open a conve
 
 ## Not affiliated
 
-Agent Hub is an independent project and is not affiliated with or endorsed by OpenAI, Anthropic, xAI, Tencent or Anysphere. Product names are used only to describe compatibility. The app bundles no third-party logos: the icons you see are read at runtime from the apps installed on your Mac (a letter badge is shown if an app isn't installed). The landing page under `site/` shows these apps' icons only to describe compatibility.
+Agent Hub is an independent project and is not affiliated with or endorsed by OpenAI, Anthropic, xAI, Tencent, Anysphere or Google. Product names are used only to describe compatibility. The app bundles no third-party logos: the icons you see are read at runtime from the apps installed on your Mac (a letter badge is shown if an app isn't installed). The landing page under `site/` shows these apps' icons only to describe compatibility.
 
 ## License
 

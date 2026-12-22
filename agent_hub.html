@@ -68,7 +68,8 @@
   .card.sel, .card:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
   .card .src { font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
   .card .ttl { font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-  .card .pv { font-size: 13px; color: var(--muted); line-height: 1.5; background: var(--soft); border-radius: 8px; padding: 8px 10px;
+  .card .pv .ask { color: var(--wait); font-weight: 600; margin-right: 6px; }
+  .card .pv { font-size: 13px; color: var(--muted); line-height: 1.5; background: var(--soft); border-radius: 8px; padding: 8px 10px 0; border-bottom: 8px solid var(--soft);
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .card .foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
   .app-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
@@ -116,7 +117,7 @@
     .card { padding: 10px 12px; gap: 4px; }
     .card .ttl { font-size: 14.5px; }
     .card .src { font-size: 12px; }
-    .card .pv { font-size: 12.5px; padding: 6px 8px; -webkit-line-clamp: 2; }
+    .card .pv { font-size: 12.5px; padding: 6px 8px 0; border-bottom-width: 6px; -webkit-line-clamp: 2; }
     .avatar { width: 20px; height: 20px; font-size: 10px; }
     .card .logo { width: 18px; height: 18px; }
     .card .foot { font-size: 13px; }
@@ -163,11 +164,12 @@ const STRINGS = {
     demoData: "演示数据",
     readFailed: (app, msg) => `读取 ${app} 失败：${msg}`,
     signedOut: app => `${app} 没有登录账号，登录后这里会显示它的对话`,
-    emptyHint: ["没有找到 Codex、Claude、Grok Bot、WorkBuddy 或 Cursor 的本地对话。先在这些应用里开始一个对话，或用 ", " 看看演示效果。"],
+    emptyHint: ["没有找到 Codex、Claude、Grok Bot、WorkBuddy、Cursor 或 Antigravity 的本地对话。先在这些应用里开始一个对话，或用 ", " 看看演示效果。"],
     offline: "暂时连接不到服务，请重新打开 Agent Hub",
     demoOpen: "演示模式：不会真的打开应用", opened: app => `已在 ${app} 中打开`, openFailed: "打开失败",
     onlyUnseen: "只有「刚完成 · 未查看」的对话需要标为已看", markedSeen: "已标为已看", failed: "操作失败",
     openIn: app => `在 ${app} 中打开`, markSeen: "标为已看", close: "关闭", noPreview: "（没有可预览的内容）",
+    waitingFor: { question: "在问你", approval: "等你批准", review: "等你审阅" },
     justNow: "刚刚", minAgo: n => `${n} 分钟前`, hrAgo: n => `${n} 小时前`, yesterday: "昨天", daysAgo: n => `${n} 天前`,
     mins: m => `${m} 分钟`, hrsMins: (h, m) => `${h} 小时 ${m} 分钟`,
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
@@ -180,11 +182,12 @@ const STRINGS = {
     demoData: "demo data",
     readFailed: (app, msg) => `Couldn't read ${app}: ${msg}`,
     signedOut: app => `${app} isn't signed in. Sign in to see its conversations here.`,
-    emptyHint: ["No local conversations found from Codex, Claude, Grok Bot, WorkBuddy or Cursor. Start one in those apps, or try ", " to see a demo."],
+    emptyHint: ["No local conversations found from Codex, Claude, Grok Bot, WorkBuddy, Cursor or Antigravity. Start one in those apps, or try ", " to see a demo."],
     offline: "Can't reach the local service. Please reopen Agent Hub.",
     demoOpen: "Demo mode: no app is opened", opened: app => `Opened in ${app}`, openFailed: "Couldn't open it",
     onlyUnseen: "Only “Just finished” conversations can be marked as viewed", markedSeen: "Marked as viewed", failed: "Something went wrong",
     openIn: app => `Open in ${app}`, markSeen: "Mark viewed", close: "Close", noPreview: "(Nothing to preview)",
+    waitingFor: { question: "Asking you", approval: "Needs approval", review: "Needs your review" },
     justNow: "just now", minAgo: n => `${n} min ago`, hrAgo: n => `${n} hr ago`, yesterday: "yesterday", daysAgo: n => `${n} days ago`,
     mins: m => `${m} min`, hrsMins: (h, m) => `${h} hr ${m} min`,
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
@@ -342,7 +345,11 @@ function card(s, { showStatus }) {
   },
     showStatus ? null : el("span", { class: "src" }, sourceLabel(s)),
     el("span", { class: "ttl" }, titleOf(s)),
-    s.status === "waiting" && s.preview ? el("span", { class: "pv" }, s.preview) : null,
+    s.status === "waiting" && (s.preview || T.waitingFor[s.waitingFor])
+      ? el("span", { class: "pv" },
+          T.waitingFor[s.waitingFor] ? el("b", { class: "ask" }, T.waitingFor[s.waitingFor]) : null,
+          s.preview || null)
+      : null,
     el("span", { class: "foot" },
       appBadge(s.app),
       el("span", { class: "time" }, status, timeLabel(s))),
