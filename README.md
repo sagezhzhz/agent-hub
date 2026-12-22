@@ -77,7 +77,7 @@ Options:
 | Status | Codex | Claude | Grok Bot | WorkBuddy | Cursor | Antigravity |
 |---|---|---|---|---|---|---|
 | Running | last turn started and not finished | you sent a message and the turn hasn't ended | — | task is planning or working | agent is creating or running | agent is working |
-| Needs you | not available in Codex's local data | session is waiting for input or confirmation | bot is awaiting your reply | task is waiting for your input | agent is waiting for you to act | it asked you a question (a question card, or a reply ending in a question in the last 24 h), or is waiting for your approval or review |
+| Needs you | not available in Codex's local data | session is waiting for input or confirmation | bot is awaiting your reply | task is waiting for your input | agent is waiting for you to act | it asked you a question (a question card, or a reply ending in a question that you haven't opened yet, within 24 h), or is waiting for your approval or review |
 | Just finished | finished after you last opened it from Agent Hub | finished after you last focused it in Claude | unread messages, or activity after you last viewed it | completed after you last opened it from Agent Hub | unread, or new activity after you last read it | marked unread, or changed after you last viewed it in Antigravity |
 
 Agent Hub remembers which finished conversations you opened (or marked with `U`) in `agent_hub_state.json` next to the script. Besides that, it only writes a cached PNG of each app's icon to `~/Library/Caches/agent-hub`. On first launch only the last 6 hours count as "just finished", so your history doesn't flood the column.
@@ -109,7 +109,7 @@ Each app is one reader function plus one entry in `APPS` in `agent_hub.py`; the 
 
 ## Limitations
 
-- Antigravity has no link to a single conversation yet, so clicking an Antigravity card opens the app at that conversation's project; pick the conversation there.
+- Antigravity has no link to a single conversation, so Agent Hub brings Antigravity forward and presses that conversation in its sidebar. This needs Accessibility access for Agent Hub (System Settings → Privacy & Security → Accessibility; for a source run, the terminal running it), which macOS asks for on the first click. Without it, or when the conversation isn't in the sidebar (collapsed project, behind "Show More"), Antigravity just comes to the front.
 - These apps don't publish an API for this. Agent Hub reads their local storage formats, which can change with any app update; when that happens a column may go empty until the reader is updated. Issues and PRs welcome.
 - Claude chat conversations live in the cloud, so only Claude **Code** sessions are listed.
 - Codex doesn't record "waiting for approval" locally, so Codex sessions never appear under *Needs you*.

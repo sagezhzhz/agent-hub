@@ -4,11 +4,60 @@
 // agent_hub.py compiles and starts this with its port and PID; it reads the
 // hub's /api/sessions every few seconds and quits when the hub does.
 // Hover to see the list, click a row to jump into that conversation.
+//
+// `agent-hub-island --press-link <bundle id> <path> [--prompt]` instead presses the link to <path>
+// in that app's window and exits: for apps like Antigravity, whose URL scheme can't open one
+// conversation but whose sidebar links can. It needs Accessibility access; --prompt asks for it.
+// Exit status: 0 pressed, 2 no Accessibility access, 3 link not found, 4 press failed.
 
 import AppKit
+import ApplicationServices
 import SwiftUI
 
+func axValue(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+func findLink(to path: String, in element: AXUIElement, depth: Int, budget: inout Int) -> AXUIElement? {
+    budget -= 1
+    if depth > 80 || budget < 0 { return nil }
+    if (axValue(element, kAXRoleAttribute) as? String) == "AXLink", let target = axValue(element, "AXURL") {
+        let url = (target as? URL) ?? URL(string: "\(target)")
+        if url?.path == path { return element }
+    }
+    for child in (axValue(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+        if let hit = findLink(to: path, in: child, depth: depth + 1, budget: &budget) { return hit }
+    }
+    return nil
+}
+
+func pressLink(bundleID: String, path: String, prompt: Bool) -> Int32 {
+    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary
+    guard AXIsProcessTrustedWithOptions(options) else { return 2 }
+    let deadline = Date().addingTimeInterval(5)  // the app may still be opening its window
+    repeat {
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            let root = AXUIElementCreateApplication(app.processIdentifier)
+            // Chromium-based apps build their accessibility tree only once a client asks for it.
+            AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            let focused = axValue(root, kAXFocusedWindowAttribute).map { [$0 as! AXUIElement] } ?? []
+            for window in focused + ((axValue(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []) {
+                var budget = 30000
+                if let link = findLink(to: path, in: window, depth: 0, budget: &budget) {
+                    return AXUIElementPerformAction(link, kAXPressAction as CFString) == .success ? 0 : 4
+                }
+            }
+        }
+        usleep(300_000)
+    } while Date() < deadline
+    return 3
+}
+
 let args = CommandLine.arguments
+if args.count >= 4, args[1] == "--press-link" {
+    exit(pressLink(bundleID: args[2], path: args[3], prompt: args.contains("--prompt")))
+}
 let port = args.count > 1 ? args[1] : "47321"
 let hubPID = args.count > 2 ? Int32(args[2]) ?? 0 : 0
 let base = "http://127.0.0.1:\(port)"

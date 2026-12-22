@@ -792,7 +792,7 @@ def antigravity_asks(raw):
 
 
 ANTIGRAVITY_PLANNER_RESPONSE = 15  # CortexStepType.PLANNER_RESPONSE
-ANTIGRAVITY_QUESTION_SEC = 24 * 3600  # an unanswered question in a reply counts as "needs you" this long
+ANTIGRAVITY_QUESTION_SEC = 24 * 3600  # a question in a reply you haven't looked at counts this long
 QUESTION_MARK = re.compile(r"[?？]")
 ASK_INTRO = re.compile(r"(告诉我|请(你)?(确认|选择|决定|回复|提供)|需要你(确认|提供|决定|选择))[^。.!！]*[:：]\s*$"
                        r"|\b(let me know|tell me|please (confirm|choose|pick|decide))\b[^.!]*:\s*$", re.I)
@@ -896,7 +896,11 @@ def antigravity_sessions():
         preview = "" if preview == title else preview[:400]
         status, running_since, waiting_for = "idle", 0, ""
         asks = None if killed else (antigravity_asks(raw) if isinstance(raw, bytes) else None) or child_asks.get(cid)
-        if not asks and not busy and not killed and now_ms() - updated < ANTIGRAVITY_QUESTION_SEC * 1000:
+        # A question in a reply is only a guess at "your turn": once you've looked (in Antigravity or by
+        # opening it from here), it's yours to answer or leave, so it stops counting.
+        looked = max(viewed_ms, STATE.seen_at("antigravity", cid))
+        if (not asks and not busy and not killed and updated > looked
+                and now_ms() - updated < ANTIGRAVITY_QUESTION_SEC * 1000):
             question = antigravity_reply_question(cid)
             asks = ("question", question) if question else None
         if asks:
@@ -940,6 +944,7 @@ def antigravity_link(sid):
 #            Or a function of the id, for apps whose link needs more than the id
 #   bundles  where to find the installed app: bundle ids (found anywhere via Spotlight) and .app names,
 #            plus an icon file inside Resources when the bundle's own icon isn't the right one
+#   press    optional (bundle id, path): after the link, press the in-app link to this path (see press_link)
 #   letter, color   badge shown when the app's icon can't be read
 APPS = {
     "codex": {
@@ -976,7 +981,8 @@ APPS = {
     },
     "antigravity": {
         "name": "Antigravity", "reader": antigravity_sessions, "id": r"[0-9a-f-]{36}",
-        "link": antigravity_link,  # opens the conversation's project; no link reaches one conversation yet
+        "link": antigravity_link,  # brings Antigravity forward; no link reaches one conversation yet,
+        "press": ("com.google.antigravity", "/c/{id}"),  # so then its sidebar link to the conversation is pressed
         "bundles": [{"ids": ["com.google.antigravity"], "names": ["Antigravity.app"]}],
         "letter": "Ag", "color": "#3c6fd8",
     },
@@ -1201,6 +1207,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         url = link_for(app, sid)
         subprocess.run(["open", url], check=False)
+        if "press" in spec:
+            threading.Thread(target=press_link, args=(app, sid), daemon=True).start()
         self.send(200, {"ok": True, "url": url})
 
 
@@ -1227,21 +1235,64 @@ def bind():
 
 # ---------------------------------------------------------------- notch island
 
-def start_island():
-    """Compile (first run, or after the source changes) and start the notch island. Needs Xcode Command Line Tools and macOS 12+."""
+_island_lock = threading.Lock()
+
+
+def island_binary():
+    """The island binary, compiled first if needed (first run, or after the source changes), or None.
+
+    The desktop app ships it prebuilt next to its backend. From source it needs Xcode Command Line Tools and macOS 12+."""
+    if getattr(sys, "frozen", False):
+        bundled = Path(sys.executable).resolve().parent.parent / "agent-hub-island"
+        return bundled if bundled.exists() else None
     major = int((platform.mac_ver()[0] or "0").split(".")[0])
-    if sys.platform != "darwin" or major < 12 or "--no-island" in sys.argv or not ISLAND_SRC.exists():
-        return
-    if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode != 0:
-        return  # calling swiftc would pop the "install developer tools" dialog
-    if not ISLAND_BIN.exists() or ISLAND_BIN.stat().st_mtime < ISLAND_SRC.stat().st_mtime:
+    if sys.platform != "darwin" or major < 12 or not ISLAND_SRC.exists():
+        return None
+    with _island_lock:
+        if ISLAND_BIN.exists() and ISLAND_BIN.stat().st_mtime >= ISLAND_SRC.stat().st_mtime:
+            return ISLAND_BIN
+        if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode != 0:
+            return None  # calling swiftc would pop the "install developer tools" dialog
         ICON_CACHE.mkdir(parents=True, exist_ok=True)
         built = subprocess.run(["xcrun", "swiftc", "-O", str(ISLAND_SRC), "-o", str(ISLAND_BIN)], capture_output=True, text=True)
         if built.returncode != 0:
-            print("Notch island not shown: Swift compile failed (" + (built.stderr.strip().splitlines() or ["?"])[-1] + ")", flush=True)
-            return
-    proc = subprocess.Popen([str(ISLAND_BIN), str(PORT), str(os.getpid())])
+            print("Notch island not built: Swift compile failed (" + (built.stderr.strip().splitlines() or ["?"])[-1] + ")", flush=True)
+            return None
+        return ISLAND_BIN
+
+
+def start_island():
+    """Start the notch island."""
+    if "--no-island" in sys.argv:
+        return
+    binary = island_binary()
+    if not binary:
+        return
+    proc = subprocess.Popen([str(binary), str(PORT), str(os.getpid())])
     atexit.register(proc.terminate)
+
+
+_asked_accessibility = False
+
+
+def press_link(app, sid):
+    """For an app whose link can't reach one conversation: press that conversation's own link in its window.
+
+    Runs after the app's link has brought it forward. Needs Accessibility access for Agent Hub (or the
+    terminal running it); macOS is asked once per run. Without it, the app just stays where its link left it."""
+    global _asked_accessibility
+    bundle, path = APPS[app]["press"]
+    binary = island_binary()
+    if not binary:
+        return
+    cmd = [str(binary), "--press-link", bundle, path.format(id=sid)]
+    if not _asked_accessibility:
+        _asked_accessibility = True
+        cmd.append("--prompt")
+    try:
+        subprocess.run(cmd, timeout=10, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 # ---------------------------------------------------------------- --check
