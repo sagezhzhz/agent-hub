@@ -202,6 +202,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         process.arguments = [String(port), String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
         process.standardOutput = logHandle ?? FileHandle.standardOutput
         process.standardError = logHandle ?? FileHandle.standardError
+        // Bring the island back if it exits on its own; turning it off or quitting clears `island` first.
+        process.terminationHandler = { [weak self] process in
+            DispatchQueue.main.async {
+                guard let self = self, self.island === process else { return }
+                self.log("Island exited: \(process.terminationStatus); restarting")
+                self.island = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    guard let self = self, !self.quitting else { return }
+                    self.startIsland()
+                }
+            }
+        }
         do { try process.run(); island = process }
         catch { log("Island unavailable: \(error.localizedDescription)") }
     }

@@ -131,6 +131,7 @@ final class Hub: ObservableObject {
     private var known: Set<String>?   // waiting/unseen keys from the last poll; nil until the first one
     private var iconTried: Set<String> = []
     private var misses = 0
+    private var polling = false
     private var bannerTimer: Timer?
 
     var active: [Session] { waiting + unseen + running }
@@ -168,16 +169,19 @@ final class Hub: ObservableObject {
 
     func poll() {
         if hubPID > 0 && kill(hubPID, 0) != 0 { NSApp.terminate(nil) }
+        guard !polling else { return }  // a busy hub answers slowly; don't pile more requests on it
+        polling = true
         let url = URL(string: "\(base)/api/sessions?lang=\(zh ? "zh" : "en")")!
         URLSession.shared.dataTask(with: url) { data, _, _ in
-            DispatchQueue.main.async { self.update(data) }
+            DispatchQueue.main.async { self.polling = false; self.update(data) }
         }.resume()
     }
 
     private func update(_ data: Data?) {
         guard let data = data, let p = try? JSONDecoder().decode(Payload.self, from: data) else {
             misses += 1
-            if misses >= 10 { NSApp.terminate(nil) }  // the hub has been gone for half a minute
+            // With a hub PID, poll() notices when the hub quits, so failed requests only mean it's busy.
+            if hubPID <= 0 && misses >= 10 { NSApp.terminate(nil) }
             return
         }
         misses = 0
