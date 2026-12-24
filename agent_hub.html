@@ -142,10 +142,6 @@
   .coats button[aria-checked="true"] { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
   .coats .cat { --s: 48px; }
   .mine { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
-  .crop { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-  .crop canvas { width: 160px; height: 160px; border-radius: 12px; background: var(--soft); cursor: grab; touch-action: none; }
-  .crop canvas:active { cursor: grabbing; }
-  .crop label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
   .paints { display: flex; flex-wrap: wrap; gap: 8px 14px; }
   .paints label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
   .paints input { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
@@ -239,11 +235,10 @@ const STRINGS = {
     justNow: "刚刚", minAgo: n => `${n} 分钟前`, hrAgo: n => `${n} 小时前`, yesterday: "昨天", daysAgo: n => `${n} 天前`,
     mins: m => `${m} 分钟`, hrsMins: (h, m) => `${h} 小时 ${m} 分钟`,
     cat: "小猫", catTitle: "小猫状态", catHint: "每个状态由一只小猫来演。灵动岛里也是它。",
-    catActs: { waiting: "招手", unseen: "吃饭", running: "奔跑", idle: "睡觉" }, catBuiltin: "内置小猫", catMine: "我的小猫", catOff: "不用小猫",
+    catActs: { waiting: "喵喵叫", unseen: "吃饭、洗脸、伸懒腰", running: "奔跑、扑毛线球、散步", idle: "蜷着睡、趴着打盹" }, catBuiltin: "内置小猫", catMine: "我的小猫", catOff: "不用小猫",
     catCoats: { orange: "橘猫", tabby: "狸花", black: "黑猫", tuxedo: "奶牛", white: "白猫", calico: "三花", siamese: "暹罗" },
     catUpload: "上传小猫照片", catUploadAgain: "换一张照片", catReading: "正在处理照片…", catPrivate: "照片只在这台 Mac 上处理，不会上传到网络。",
-    catStart: "上传一张露出正脸的照片，会按它的毛色画出一只像素小猫，也可以直接用照片里的脸。",
-    catPixel: "像素小猫", catFace: "照片大头", catStyle: "样式", catCrop: "拖动照片，把脸放进圆圈里", catZoom: "缩放",
+    catStart: "上传一张露出正脸的照片，会按它的毛色画出一只像素小猫。",
     catColours: "毛色", catParts: ["底色", "花纹", "斑块", "肚子和嘴", "耳朵和爪子", "眼睛"],
     catReplace: "换成图片", catReset: "恢复", catBadPhoto: "读不了这张图片，换一张试试", catSaved: "已换上新的小猫", catSavedOff: "已关闭小猫", save: "保存", cancel: "取消",
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
@@ -269,11 +264,10 @@ const STRINGS = {
     justNow: "just now", minAgo: n => `${n} min ago`, hrAgo: n => `${n} hr ago`, yesterday: "yesterday", daysAgo: n => `${n} days ago`,
     mins: m => `${m} min`, hrsMins: (h, m) => `${h} hr ${m} min`,
     cat: "Cat", catTitle: "Status cat", catHint: "A cat acts out each status, here and in the notch island.",
-    catActs: { waiting: "Waving", unseen: "Eating", running: "Running", idle: "Sleeping" }, catBuiltin: "Built in", catMine: "My cat", catOff: "No cat",
+    catActs: { waiting: "Meows", unseen: "Eats, washes, stretches", running: "Gallops, chases yarn, strolls", idle: "Curls up, naps" }, catBuiltin: "Built in", catMine: "My cat", catOff: "No cat",
     catCoats: { orange: "Orange", tabby: "Tabby", black: "Black", tuxedo: "Tuxedo", white: "White", calico: "Calico", siamese: "Siamese" },
     catUpload: "Choose a photo of your cat", catUploadAgain: "Choose another photo", catReading: "Working on the photo…", catPrivate: "Photos are processed on this Mac and never uploaded.",
-    catStart: "Pick a photo that shows your cat's face. You get a pixel cat in its colours, or its real face on a pixel body.",
-    catPixel: "Pixel cat", catFace: "Photo face", catStyle: "Style", catCrop: "Drag the photo until the face fills the circle", catZoom: "Zoom",
+    catStart: "Pick a photo that shows your cat's face. You get a pixel cat in its colours.",
     catColours: "Coat", catParts: ["Base", "Markings", "Patches", "Belly and muzzle", "Ears and paws", "Eyes"],
     catReplace: "Use a picture", catReset: "Reset", catBadPhoto: "Couldn't read that picture. Try another one", catSaved: "Your new cat is in", catSavedOff: "Cat turned off", save: "Save", cancel: "Cancel",
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
@@ -715,20 +709,19 @@ async function syncCat(pet) {
 
 // ---------- cat dialog
 
-const FACE = 96;        // frame size for a cat with a photo's face: four times the drawings
 let draft = null;       // what the dialog is editing; null while it is closed
 let drawing = 0;        // number of the latest redraw, so a slow earlier one can't overwrite it
 
 const catDialog = document.getElementById("cat");
 const newCanvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
-const drawnStrip = (st, coat, part = "all") =>
-  fetchStrip(`/pet/draw/${st}.png?part=${part}&coat=${coat.map(c => c.slice(1)).join("-")}`, draft.info.drawn[st].frames, draft.info.drawn[st].fps);
+const drawnStrip = (st, coat) =>
+  fetchStrip(`/pet/draw/${st}.png?coat=${coat.map(c => c.slice(1)).join("-")}`, draft.info.drawn[st].frames, draft.info.drawn[st].fps);
 
 async function openCats() {
   try {
     const info = await (await fetch("/api/pet", { cache: "no-store" })).json();
     draft = { info, mode: info.mode === "off" ? "builtin" : info.mode, coat: info.coat, colours: info.recipe || [...info.coats[info.coat]],
-      style: "pixel", photo: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
+      photo: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
     if (info.custom) {
       draft.saved = Object.fromEntries(await Promise.all(STATUSES.map(async st => {
         const s = info.custom[st];
@@ -747,7 +740,7 @@ async function redraw() {
     if (d.mode === "builtin") return drawnStrip(st, d.info.coats[d.coat]);
     if (d.own[st]) return d.own[st];
     if (d.saved) return d.saved[st];
-    return d.style === "face" && d.photo ? faceStrip(st, d) : drawnStrip(st, d.colours);
+    return drawnStrip(st, d.colours);
   };
   const strips = Object.fromEntries(await Promise.all(STATUSES.map(async st => [st, await make(st)])));
   if (turn !== drawing || draft !== d) return;
@@ -759,52 +752,14 @@ const redrawSafely = () => redraw().catch(() => toast(T.failed));
 let redrawTimer;
 function redrawSoon() { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { if (draft) redrawSafely(); }, 120); }
 
-// A photo's face on the drawn body: body, face, then whatever is in front (bowl, paw).
-async function faceStrip(st, d) {
-  const { frames, fps, heads } = d.info.drawn[st];
-  const [under, over] = await Promise.all([drawnStrip(st, d.colours, "under"), drawnStrip(st, d.colours, "over")]);
-  const face = cropFace(d.photo, 120);
-  const canvas = newCanvas(FACE * frames, FACE), c = canvas.getContext("2d");
-  c.imageSmoothingEnabled = false;
-  c.drawImage(under.img, 0, 0, canvas.width, FACE);
-  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
-  const unit = FACE / 24, size = 60;
-  heads.forEach(([x, y], i) => {
-    c.save();
-    c.beginPath(); c.rect(i * FACE, 0, FACE, FACE); c.clip();
-    const cx = Math.min((x + 5) * unit, FACE - size / 2);
-    c.translate(i * FACE + cx, (y + 10) * unit - size / 2);
-    c.rotate({ running: [-4, 2, 4, 0][i % 4], unseen: i % 2 ? 5 : -2, waiting: i % 2 ? 4 : -4, idle: 10 }[st] * Math.PI / 180);
-    c.drawImage(face, -size / 2, -size / 2, size, size);
-    c.restore();
-  });
-  c.imageSmoothingEnabled = false;
-  c.drawImage(over.img, 0, 0, canvas.width, FACE);
-  return canvasStrip(canvas, frames, fps);
-}
-
-// The circled part of the photo with a white sticker edge.
-function cropFace(photo, size) {
-  const { x, y, side } = photo.crop, edge = size * 0.035, inner = size - edge * 2;
-  const cut = newCanvas(size, size), c = cut.getContext("2d");
-  c.beginPath(); c.arc(size / 2, size / 2, inner / 2, 0, Math.PI * 2); c.clip();
-  c.imageSmoothingQuality = "high";
-  const k = inner / side;
-  c.drawImage(photo.img, edge - (x - side / 2) * k, edge - (y - side / 2) * k, photo.img.width * k, photo.img.height * k);
-  const white = newCanvas(size, size), w = white.getContext("2d");
-  w.drawImage(cut, 0, 0);
-  w.globalCompositeOperation = "source-in"; w.fillStyle = "#fff"; w.fillRect(0, 0, size, size);
-  const out = newCanvas(size, size), o = out.getContext("2d");
-  for (let a = 0; a < 16; a++) o.drawImage(white, Math.cos(a * Math.PI / 8) * edge, Math.sin(a * Math.PI / 8) * edge);
-  o.drawImage(cut, 0, 0);
-  return out;
-}
-
 // The six coat colours, from the photo: its main colours, sorted into base, markings and white parts.
 function coatFrom(photo) {
   const n = 72, small = newCanvas(n, n), c = small.getContext("2d", { willReadFrequently: true });
-  if (photo.cut) c.drawImage(photo.img, 0, 0, n, n);
-  else c.drawImage(cropFace(photo, n), 0, 0);   // no cut-out: only trust what's inside the circle
+  if (!photo.cut) {   // the background is still there: only trust a circle around the face, or the middle
+    const { x, y, side } = photo.circle, k = n / side;
+    c.beginPath(); c.arc(n / 2, n / 2, n / 2, 0, Math.PI * 2); c.clip();
+    c.drawImage(photo.img, n / 2 - x * k, n / 2 - y * k, photo.img.width * k, photo.img.height * k);
+  } else c.drawImage(photo.img, 0, 0, n, n);
   const px = c.getImageData(0, 0, n, n).data, points = [];
   for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 220) points.push([px[i], px[i + 1], px[i + 2]]);
   if (points.length < 20) return null;
@@ -875,19 +830,13 @@ function choosePicture(use) {
 
 function usePhoto(picture, d) {
   const w = picture.img.width / picture.frames, h = picture.img.height;
-  if (picture.frames > 1) {   // an animation can't be a face; use its first frame
+  if (picture.frames > 1) {   // an animation: its first frame is enough
     const first = newCanvas(w, h);
     first.getContext("2d").drawImage(picture.img, 0, 0);
     picture.img = first;
   }
-  if (picture.head) {
-    const [x, y, hw, hh] = picture.head;
-    picture.crop = { x: (x + hw / 2) * w, y: (y + hh / 2) * h, side: Math.max(hw * w, hh * h) };
-  } else if (picture.cut) {   // no face found: guess, for the user to correct
-    const box = opaqueBox(picture.img), side = Math.min(box.w, box.h) * 0.6;
-    picture.crop = { x: bulkiest(picture.img, box, side), y: box.y + side / 2, side };
-  } else picture.crop = { x: w / 2, y: h / 2, side: Math.min(w, h) * 0.8 };
-  picture.fullSide = Math.max(w, h);
+  const [x, y, hw, hh] = picture.head || [0.1, 0.1, 0.8, 0.8];
+  picture.circle = { x: (x + hw / 2) * w, y: (y + hh / 2) * h, side: picture.head ? Math.max(hw * w, hh * h) : Math.min(w, h) * 0.8 };
   d.photo = picture; d.saved = null;
   d.colours = coatFrom(picture) || d.colours;
 }
@@ -926,17 +875,6 @@ function opaqueBox(img) {
   return x1 < 0 ? { x: 0, y: 0, w: img.width, h: img.height } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
-// Middle of the stretch, `side` wide, that is fullest near the top of the cat: a head outweighs a raised tail.
-function bulkiest(img, box, side) {
-  const c = newCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true });
-  c.drawImage(img, 0, 0);
-  const h = Math.max(1, Math.round(side * 0.6)), px = c.getImageData(box.x, box.y, box.w, h).data, width = Math.min(box.w, Math.round(side));
-  const filled = Array.from({ length: box.w }, (_, x) => { let n = 0; for (let y = 0; y < h; y++) n += px[(y * box.w + x) * 4 + 3] > 128; return n; });
-  let sum = filled.slice(0, width).reduce((a, b) => a + b, 0), best = sum, at = 0;
-  for (let x = 1; x + width <= box.w; x++) { sum += filled[x + width - 1] - filled[x - 1]; if (sum > best) { best = sum; at = x; } }
-  return box.x + at + width / 2;
-}
-
 function segment(label, options, value, pick) {
   return el("div", { class: "seg", role: "group", "aria-label": label }, ...options.map(([key, text]) =>
     el("button", { type: "button", "aria-pressed": String(key === value), "data-focus": "seg-" + key, onclick: () => pick(key) }, text)));
@@ -968,15 +906,12 @@ function renderCats() {
 }
 
 function renderMine(d) {
-  const face = d.style === "face" && d.photo;
   return el("div", { class: "mine" },
     d.photo ? null : el("p", {}, T.catStart),
     el("button", { type: "button", class: "btn", "data-focus": "upload", ...(d.busy ? { disabled: "" } : {}), onclick: () => choosePicture(usePhoto) },
       d.busy ? T.catReading : d.photo ? T.catUploadAgain : T.catUpload),
     el("p", {}, T.catPrivate),
-    d.photo ? segment(T.catStyle, [["pixel", T.catPixel], ["face", T.catFace]], d.style, s => { d.style = s; redrawSafely(); }) : null,
-    face ? cropper(d) : null,
-    // A cat saved with a photo's face can't be recoloured without the photo; one that was drawn can.
+    // A cat saved with pictures of its own can't be recoloured; one that was drawn can.
     d.saved && !d.info.recipe ? null : el("div", { class: "paints", role: "group", "aria-label": T.catColours }, ...T.catParts.map((name, i) => {
       const input = el("input", { type: "color", "data-focus": "paint-" + i, oninput: e => {
         // Parts that had the base colour keep following it.
@@ -996,7 +931,7 @@ function repaint(d) {
     const turn = ++drawing;
     try {
       const strips = Object.fromEntries(await Promise.all(STATUSES.map(async st =>
-        [st, d.own[st] || (d.style === "face" && d.photo ? await faceStrip(st, d) : await drawnStrip(st, d.colours))])));
+        [st, d.own[st] || await drawnStrip(st, d.colours)])));
       if (turn !== drawing || draft !== d) return;
       d.strips = strips;
       showStage(d);
@@ -1008,35 +943,6 @@ function showStage(d) {
   catDialog.querySelectorAll(".stage .cat").forEach((node, i) => node.replaceWith(catView(d.strips[STATUSES[i]])));
 }
 
-function cropper(d) {
-  const size = 320, canvas = newCanvas(size, size), c = canvas.getContext("2d"), { crop, img, fullSide } = d.photo;
-  const ring = 0.8;   // the circle's share of the box
-  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", T.catCrop);
-  const paint = () => {
-    const k = size * ring / crop.side;
-    c.clearRect(0, 0, size, size);
-    c.drawImage(img, size / 2 - crop.x * k, size / 2 - crop.y * k, img.width * k, img.height * k);
-    c.fillStyle = "rgba(0,0,0,0.45)";
-    c.beginPath(); c.rect(0, 0, size, size); c.arc(size / 2, size / 2, size * ring / 2, 0, Math.PI * 2, true); c.fill();
-    c.strokeStyle = "#fff"; c.lineWidth = 4; c.beginPath(); c.arc(size / 2, size / 2, size * ring / 2, 0, Math.PI * 2); c.stroke();
-  };
-  const changed = () => { paint(); repaint(d); };
-  canvas.addEventListener("pointerdown", e => canvas.setPointerCapture(e.pointerId));
-  canvas.addEventListener("pointermove", e => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
-    const k = crop.side / (canvas.clientWidth * ring);
-    crop.x = Math.max(0, Math.min(img.width, crop.x - e.movementX * k));
-    crop.y = Math.max(0, Math.min(img.height, crop.y - e.movementY * k));
-    changed();
-  });
-  const smallest = fullSide * 0.08, largest = fullSide * 1.3;
-  const zoom = el("input", { type: "range", min: "0", max: "100", step: "1", "aria-label": T.catZoom, "data-focus": "zoom",
-    oninput: e => { crop.side = largest * (smallest / largest) ** (e.target.value / 100); changed(); } });
-  zoom.value = 100 * Math.log(crop.side / largest) / Math.log(smallest / largest);
-  paint();
-  return el("div", { class: "crop" }, canvas, el("label", {}, T.catCrop, zoom));
-}
-
 async function saveCat(mode) {
   const d = draft;
   if (!d || d.busy) return;
@@ -1044,14 +950,14 @@ async function saveCat(mode) {
   try {
     if (mode === "custom") {
       clearTimeout(redrawTimer);
-      await redraw();   // the preview may still be a moment behind the colours or the crop
+      await redraw();   // the preview may still be a moment behind the colours
       const png = strip => {
         const canvas = newCanvas(strip.img.width, strip.img.height);
         canvas.getContext("2d").drawImage(strip.img, 0, 0);
         return canvas.toDataURL("image/png").split(",")[1];
       };
       body.custom = Object.fromEntries(STATUSES.map(st => [st, { png: png(d.strips[st]), frames: d.strips[st].frames, fps: d.strips[st].fps }]));
-      const drawn = !Object.keys(d.own).length && (d.saved ? d.info.recipe : d.style === "pixel" || !d.photo);
+      const drawn = !Object.keys(d.own).length && (!d.saved || d.info.recipe);
       body.recipe = drawn ? d.colours : null;
     }
     await postJSON("/api/pet", body);

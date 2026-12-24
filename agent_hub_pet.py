@@ -1,5 +1,6 @@
-"""The pixel cat that acts out each status: it runs while an agent runs, eats when one has finished,
-waves a paw when one needs you, and sleeps otherwise.
+"""The pixel cat that acts out each status, a few acts in a row: it strolls, gallops and chases yarn while an
+agent runs; eats, washes and stretches when one has finished; meows when one needs you; and
+sleeps on its cushion otherwise.
 
 Each status is a strip: a PNG of square frames side by side. The dashboard and the notch island both
 play strips, so a cat made from your own pictures (saved as strips by the page) works the same way.
@@ -8,6 +9,7 @@ Frames are drawn from small character grids. A letter names a part of the coat, 
 part a colour, so one set of drawings covers every cat. Standard library only.
 """
 
+import math
 import re
 import struct
 import zlib
@@ -19,7 +21,7 @@ STATUSES = ("waiting", "unseen", "running", "idle")
 PARTS = ("base", "marks", "patch", "belly", "points", "eyes")
 COATS = {
     #            base       marks      patch      belly      points     eyes
-    "orange":  ("#f2a65a", "#d27a2c", "#f2a65a", "#fff1dc", "#f2a65a", "#2b2320"),
+    "orange":  ("#f7ae5c", "#c9713a", "#f7ae5c", "#ffc57f", "#de8a48", "#1a0f18"),
     "tabby":   ("#a9a39a", "#6d675f", "#a9a39a", "#f1ede6", "#a9a39a", "#23211f"),
     "black":   ("#3d3c45", "#3d3c45", "#3d3c45", "#4a4954", "#3d3c45", "#f3cf4e"),
     "tuxedo":  ("#3d3c45", "#3d3c45", "#3d3c45", "#ffffff", "#3d3c45", "#f3cf4e"),
@@ -30,193 +32,63 @@ COATS = {
 
 LETTERS = {"b": "base", "1": "marks", "2": "patch", "w": "belly", "x": "points", "o": "eyes"}
 FIXED = {
-    "n": "#e8788a", "i": "#f4a9b0", "k": "#2b2320",            # nose, inner ear, mouth
-    "r": "#e2574c", "R": "#b93f39", "f": "#a8683a", "F": "#c98a50",  # bowl, food
-    "!": "#f0a020", "z": "#7f9fd0", "s": "#b9b9b2",            # alert, snore, dust
+    "k": "#1a0f18", "t": "#f85e5e", "T": "#d94030",            # open mouth, tongue
+    "r": "#e2574c", "R": "#b93f39", "q": "#f58a7c", "F": "#c98a50",  # bowl, food
+    "u": "#5f8fc4", "U": "#456f9f", "y": "#9cc0e4",            # cushion, ball of yarn
+    "!": "#f0a020", "v": "#ef6f86", "z": "#7f9fd0", "Z": "#a9bde0", "s": "#b9b9b2", "S": "#d3d3cd",  # alert, heart, snore, dust
 }
+# Worked out from the coat in palette(): # outline, l closed eyes, D softer line between parts of the cat,
+# d shade.
 
 HEAD = """
-.x......x.
-xix....xix
-xxb1221bxx
-bb1b22b1bb
-bbbbbb2bbb
-bobbbbbbob
-bobbwwbbob
-bbwwnnwwbb
-.bwwwwwwb.
+xb...bx
+x1bbb1x
+b1b1b2b
+bbobobb
+bbobobb
+b1www1b
 """
-# Rows replaced for closed eyes: content (eating) and asleep.
-HAPPY = {5: "bbobbbbobb", 6: "bobowwobob"}
-ASLEEP = {5: "bbbbbbbbbb", 6: "boobwwboob"}
-
-BODY = """
-.b11b11b22b.
-bb1bb1bb2222
-bbbbbbbbb22b
-bbbbbbbbbbbb
-.wwwwwwwwww.
-"""
-
-# Legs for each running frame, drawn under the body: (near pair, far pair); d is the shaded far side.
-RUN = [
-    ("""
-..............
-bb..........bb
-xb...........x
-""", """
-dd..........dd
-.d...........d
-..............
-"""),
-    ("""
-.bb.......bb..
-.bb........bb.
-.x..........x.
-""", """
-.dd......dd...
-.d.......d....
-..............
-"""),
-    ("""
-...bb...bb....
-....bb.bb.....
-....x...x.....
-""", """
-.....dd.dd....
-......d.d.....
-..............
-"""),
-    ("""
-..bb......bb..
-.bb.......bb..
-.x........x...
-""", """
-...dd...dd....
-...d.....d....
-..............
-"""),
-]
-RUN_TAIL = ["""
-xx....
-.xb...
-..bbb.
-""", """
-......
-xxb...
-.xbbb.
-""", """
-......
-.xbb..
-xxbbb.
-""", """
-.x....
-xxb...
-..bbb.
-"""]
-
-SIT = """
-...bbbbb..
-..bb22bbb.
-..bbb2bbb.
-.bbwwwwbb.
-.bwwwwwwb.
-bbwwwwwwbb
-bbwwwwwwbb
-bxxwbbwxxb
-"""
-SIT_TAIL = ["""
-..x
-..x
-.bx
-bb.
-""", """
-.x.
-..x
-.bx
-bb.
-"""]
-ARM = ["""
-xx
-xx
-bb
-bb
-""", """
-.xx
-.xx
-bb.
-bb.
-"""]
-
-CROUCH = """
-....bbbbbb..
-..b1bb1bb2b.
-.b1bb1bb222b
-bb1bb1bbb2bb
-bbbbbbbbbbbb
-bbbbbbbbbbbb
-.xxbbbbbxxb.
-"""
-CROUCH_TAIL = ["""
-.x.
-xx.
-xb.
-.bb
-""", """
-x..
-xx.
-.xb
-.bb
-"""]
-BOWL = """
-.FfFfFf.
-rrrrrrrr
-.RrrrrR.
-"""
-
-LOAF = """
-....bbbbbbb.....
-..bb1bb1bb22b...
-.bb1bb1bbb222b..
-bb1bb1bbbbb22bb.
-bbbbbbbbbbbbbbbb
-bbbbbbbbbbbbbbbb
-.xxxxxwwwwwwwbb.
-"""
-LOAF_LOW = """
-................
-...bbbbbbbbb....
-.bb1bb1bbb22bb..
-bb1bb1bbbb222bb.
-bbbbbbbbbbb2bbbb
-bbbbbbbbbbbbbbbb
-.xxxxxwwwwwwwbb.
-"""
-ALERT = "!!\n!!\n!!\n..\n!!"
-BIG_Z = "zzz\n..z\n.z.\nzzz"
-SMALL_Z = "zz\n.z\nz.\nzz"
-PUFF = ["ss.\n.s.", "s.s", "s.."]
+# Rows of the head that change with the mood.
+LEFT = {3: "bobobbb", 4: "bobobbb"}
+RIGHT = {3: "bbbobob", 4: "bbbobob"}
+BLINK = {3: "bbbbbbb", 4: "bllbllb"}
+HAPPY = {3: "blbbblb", 4: "lblblbl"}
+MEOW = {2: "bbobobb", 3: "bbobobb", 4: "b1bbb1b", 5: "bbktkbb"}
+MEOW_WIDE = {2: "bllbllb", 3: "bbbbbbb", 4: "bbkkkbb", 5: "bbtttbb"}   # eyes shut, putting its all into it
+YAWN = {2: "blbbblb", 3: "bkkkkkb", 4: "bkkkkkb", 5: "btttTTb"}
+TWITCH = {0: ".b...bx"}
+LICK = {**BLINK, 5: "b1wtw1b"}
 
 
 def rows(grid):
     return [line for line in grid.splitlines() if line]
 
 
-def head(swap=None):
-    lines = rows(HEAD)
-    for i, line in (swap or {}).items():
-        lines[i] = line
-    return "\n".join(lines)
+def art(grid, x, y):
+    """A character grid as pixels at (x, y)."""
+    return {(x + dx, y + dy): c for dy, line in enumerate(rows(grid)) for dx, c in enumerate(line) if c != "."}
 
 
-def layer(*placed, outline=True):
-    """Grids at (x, y) merged into one silhouette, which gets a single outline."""
+def limb(points, tip=1, skin="b", end="x", thick=1):
+    """A leg, arm or tail: a line through the points, whose last `tip` steps are `end`."""
+    spots = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        n = max(1, round(max(abs(x1 - x0), abs(y1 - y0))))
+        spots += [(math.floor(x0 + (x1 - x0) * t / n + 0.5), math.floor(y0 + (y1 - y0) * t / n + 0.5)) for t in range(n + 1)]
+    spots = list(dict.fromkeys(spots))
+    return {(x + dx, y): end if i >= len(spots) - tip else skin for i, (x, y) in enumerate(spots) for dx in range(thick)}
+
+
+def tail_of(*points):
+    """A tail with rings."""
+    return {at: "1" if i % 3 == 2 else c for i, (at, c) in enumerate(limb(points).items())}
+
+
+def layer(*parts, outline=True):
+    """Parts merged into one silhouette, which gets a single outline."""
     pixels = {}
-    for grid, x, y in placed:
-        for dy, line in enumerate(rows(grid)):
-            for dx, c in enumerate(line):
-                if c != "." and 0 <= x + dx < SIZE and 0 <= y + dy < SIZE:
-                    pixels[x + dx, y + dy] = c
+    for part in parts:
+        pixels.update({at: c for at, c in part.items() if 0 <= at[0] < SIZE and 0 <= at[1] < SIZE})
     if outline:
         for x, y in list(pixels):
             for spot in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
@@ -224,57 +96,245 @@ def layer(*placed, outline=True):
     return pixels
 
 
-def scene(under, head_at, face=None, over=()):
-    return {"under": under, "head": layer((head(face), *head_at)), "head_at": head_at, "over": list(over)}
+def bare(grid, x, y):
+    return layer(art(grid, x, y), outline=False)
+
+
+def head(x, y, mood=None):
+    lines = rows(HEAD)
+    for i, line in (mood or {}).items():
+        lines[i] = line
+    return layer(art("\n".join(lines), x, y))
+
+
+def scene(under, head_at=None, mood=None, over=()):
+    """One frame, as layers from back to front. No head_at: the head is part of the body drawing."""
+    return [*under, *([head(*head_at, mood)] if head_at else []), *over]
+
+
+HEART = "v.v\nvvv\n.v."
+ALERT = "!!\n!!\n!!\n..\n!!"
+BIG_Z = "zzz\n..z\n.z.\nzzz"
+SMALL_Z = "zz\n.z\nz.\nzz"
+PUFF = ["ss\nsS", "Ss.\n.sS", "S.S", "S"]
+
+# ---------------------------------------------------------------- running: a stroll, a gallop, a leap at the yarn
+
+SIDE = """
+bb1b1b1bbbb
+bb1b1b12bbb
+bbbbbb22bbb
+.dwwwwwwbb.
+"""
+YARN = [".uy.\nuyuu\nUuyu\n.UU.", ".uu.\nyuuu\nuyUu\n.UU."]
+
+# Paws of a gallop, measured from the body: hind leg, front leg, and how high the body is off the ground.
+GALLOP = [
+    (((1, 3), (-2, 5)), ((9, 3), (13, 5)), 2),      # stretched out in the air
+    (((1, 3), (-1, 5)), ((9, 3), (11, 6)), 1),      # front paws reach the ground
+    (((1, 3), (2, 5)), ((9, 3), (8, 6)), 0),
+    (((1, 3), (5, 5)), ((9, 3), (6, 5)), 1),        # gathered up
+    (((1, 3), (3, 6)), ((9, 3), (9, 5)), 0),        # hind paws reach the ground
+    (((1, 3), (0, 6)), ((9, 3), (12, 4)), 1),       # and push off
+]
+
+
+def side_cat(x, y, hind, front, tail, mood=None, over=(), behind=(), nod=0):
+    """The cat from the side. hind and front are (near leg, far leg)."""
+    def leg(points, skin="b", end="x"):
+        return limb([(x + px, y + py) for px, py in points], 1, skin, end, 2)
+    far = layer(leg(hind[1], "d", "d"), leg(front[1], "d", "d"))
+    near = layer(tail_of(*[(x + px, y + py) for px, py in tail]), leg(hind[0]), leg(front[0]), art(SIDE, x, y))
+    return scene([*behind, far, near], (x + 6, y - 4 + nod), mood, over)
 
 
 def running():
     out = []
-    for i, lift in enumerate((2, 0, 1, 1)):
-        y = 14 - lift
-        near, far = RUN[i]
-        under = [layer((far, 1, y + 4)),
-                 layer((RUN_TAIL[i], 0, y - 2), (near, 1, y + 5), (BODY, 2, y))]
-        dust = [layer((PUFF[i - 1], 0, 21), outline=False)] if i else []
-        out.append(scene(dust + under, (12, y - 6)))
+    ground = 15   # where the body is when the paws are on the ground
+
+    def gallop(i, over=()):
+        hind, front, up = GALLOP[i % 6]
+        far_hind, far_front, _ = GALLOP[(i - 1) % 6]
+        tail = [(0, 0), (-2, -1), (-3, (-3, -2, -1, -1, -2, -3)[i % 6])]
+        since = (i - 5) % 6
+        dust = [bare(PUFF[since], max(0, 2 - since), 20 - since // 2)] if since < 4 else []
+        return side_cat(4, ground - up, (hind, far_hind), (front, far_front), tail, over=over, behind=dust, nod=up == 0)
+
+    out += [gallop(i) for i in range(18)]
+    for i in range(12):        # a ball of yarn rolls in from ahead and keeps just out of reach
+        x = max(20, 24 - i // 2)
+        out.append(gallop(i, [layer(art(YARN[i // 2 % 2], x, 18 - (0, 1, 2, 2, 1, 0)[i % 6]))]))
+    tuck = ((1, 3), (3, 5)), ((9, 3), (8, 5))
+    stretch = ((1, 3), (-2, 5)), ((9, 3), (13, 5))
+    for i, up in enumerate((-1, -1, 3, 6, 7, 6, 3, 0)):   # crouch, spring, land; the ball slips away underneath
+        hind, front = tuck if i in (0, 1, 7) else stretch
+        tail = [(0, 0), (-2, -1), (-3, -4 if i < 2 else 1 if i < 5 else -3)]
+        ball = 20 - max(0, i - 1) * 4
+        out.append(side_cat(4, ground - up, (hind, hind), (front, front), tail, over=[layer(art(YARN[i % 2], ball, 18))] if ball > -4 else []))
+    for i in range(16):        # a proud stroll, tail up
+        step = i // 2 % 4
+        swing = (1, 0, -1, 0)[step]
+        near, far = ((1, 3), (1 + swing, 6)), ((1, 3), (3 - swing, 6))
+        near_front, far_front = ((9, 3), (8 - swing, 6)), ((9, 3), (9 + swing, 6))
+        tail = [(0, 0), (-1, -2), (-1 - (step == 1), -5), (-(step < 2), -6)]
+        out.append(side_cat(5, ground, (near, far), (near_front, far_front), tail, HAPPY if 4 <= i < 12 else None, nod=step % 2))
     return out
+
+
+# ---------------------------------------------------------------- sitting, for several of the acts
+
+SIT = """
+..bwwwb..
+.b1www1b.
+.b1www12b
+b1bwwwb22
+bbbwwwbbb
+bxxxDxxxb
+"""
+
+
+def sit(sway=0):
+    tail = tail_of((7, 21), (4, 21), (3, 20 - sway), (3 - sway, 19 - sway))
+    return [layer(tail, art(SIT, 7, 16))]
+
+
+# ---------------------------------------------------------------- waiting: meows until you come
+
+def meowing():
+    """Two short meows and a long one, with a look around and a blink in between."""
+    out = []
+
+    def add(mood=None, lift=0):
+        i = len(out)
+        alert = bare(ALERT, 20, 4 if lift else 5)
+        out.append(scene(sit(i // 4 % 2), (8, 10 - lift), mood, [alert]))
+
+    def meow(length):
+        add(MEOW)
+        for _ in range(length):
+            add(MEOW_WIDE, 1)
+        add(MEOW)
+
+    for pause, length in (((None, None), 2), ((None, None), 2), ((None, LEFT, LEFT, LEFT, None, BLINK, None), 5),
+                          ((None, None, RIGHT, RIGHT, RIGHT, None, BLINK), 0)):
+        for mood in pause:
+            add(mood)
+        if length:
+            meow(length)
+    return out
+
+
+# ---------------------------------------------------------------- unseen: a meal, a wash, a stretch, a purr
+
+CROUCH = """
+...b1b1bb..
+.bb1b1b12bb
+bb1b1b1b22b
+bbbbbbbb2bb
+bbbbbbbbbbb
+.xxxddddxx.
+"""
+BOWL = """
+.FFFFFF.
+rqqrrrrr
+.rrrrrR.
+"""
+STRETCH = """
+.......b1bbb
+.....bb1b1bb
+..bbbb1b1bbb
+bbbbbbbb1bbb
+bbbbb..ddbbb
+xxxx....dbxx
+"""
 
 
 def eating():
     out = []
-    for i, dip in enumerate((0, 2, 3, 2, 3, 1)):
-        under = [layer((CROUCH_TAIL[i // 3], 0, 14), (CROUCH, 1, 15))]
-        crumbs = [layer(("f", 12 + 8 * (i % 2), 17), outline=False)] if dip == 2 else []
-        out.append(scene(under, (12, 8 + dip), HAPPY, [layer((BOWL, 13, 19))] + crumbs))
+    for i in range(18):
+        dip = (2, 3, 3, 2, 3, 3, 2, 3, 3, 1, 1, 1, 2, 3, 3, 2, 3, 3)[i]
+        sway = (0, 0, 1, 1, 1, 0)[i % 6]
+        over = [layer(art(BOWL, 14, 19))]
+        if dip == 3 and i % 3 == 1:
+            over.append(layer({(13 if i % 2 else 22, 16): "F"}, outline=False))
+        under = [layer(tail_of((3, 19), (1, 17), (1 + sway, 14)), art(CROUCH, 2, 16))]
+        out.append(scene(under, (12, 11 + dip), HAPPY if dip == 1 else BLINK, over))
+    for i in range(14):        # washing: lick the paw, rub the ear
+        rub = i % 7 >= 4
+        paw = (14, 11 + i % 2) if rub else (12, 15 + (i % 2))
+        arm = layer(limb([(15, 18), (15, 15), paw] if rub else [(15, 18), paw], 0, thick=2), art("xx\nxx", *paw))
+        out.append(scene(sit(i // 4 % 2), (8 - rub, 10 + (i % 2 and not rub)), BLINK if rub else LICK, [arm]))
+    for i in range(12):        # front paws out, rump in the air, a wide yawn
+        deep = 2 <= i < 10
+        tail = tail_of((18, 15), (19, 13), (19 + (i // 3 % 2), 10))
+        out.append(scene([layer(tail, art(STRETCH, 7, 16))], (6, 12 + deep), YAWN if 3 <= i < 9 else BLINK, []))
+    for i in range(12):        # sits purring, hearts float up
+        hearts = [bare(HEART, 18 + (i // 3 % 2), 11 - i)] if i < 10 else []
+        out.append(scene(sit(i // 3 % 2), (8, 10 + (i // 3 % 2)), HAPPY, hearts))
     return out
 
 
-def waving():
-    out = []
-    for i in range(4):
-        up = i % 2
-        under = [layer((SIT_TAIL[i // 2], 2, 16), (SIT, 5, 14))]
-        over = [layer((ARM[up], 16, 10 + (not up)))]
-        if i != 3:
-            over.append(layer((ALERT, 20, 2), outline=False))
-        out.append(scene(under, (5, 6), None, over))
-    return out
+# ---------------------------------------------------------------- idle: curled up, then a nap on the belly
+
+CUSHION = """
+.uyuuuuuuuuuuuuu.
+uuuuuuuuuuuuuuuuU
+.UUUUUUUUUUUUUUU.
+"""
+CURL = """
+....b11b11....
+..1bbbbbbbb1..
+.bbDDbb11b221.
+1bbDwD11bb222b
+b1bbbbD1bb22b1
+bb11bDbD1bbbbb
+Db11bDbD1bbbb1
+wbbbbb1D111bbb
+.bDDb1D11Dbb1.
+..1b1DDDb1b1..
+"""
+LIE = """
+...bb1b1bb...
+.bbb1b1b12bb.
+bbbb1b1b222bb
+xxxbbbbbb2bbb
+"""
 
 
 def sleeping():
     out = []
-    for i in range(4):
-        low = i in (2, 3)
-        under = [layer((LOAF_LOW if low else LOAF, 1, 15))]
-        snore = [(SMALL_Z, 17, 8 - i)] if i < 3 else []
-        if i:
-            snore.append((BIG_Z, 20, 4 - i))
-        out.append(scene(under, (11, 13 + low), ASLEEP, [layer(*snore, outline=False)] if snore else []))
+    bed = layer(art(CUSHION, 3, 19))
+
+    def snore(i):
+        drawn = {}
+        for start in (0, 6):    # two z's on the way up
+            age = (i - start) % 12
+            if age < 8:
+                shape = "Z" if age < 2 else SMALL_Z if age < 5 else BIG_Z
+                drawn.update(art(shape, 18 + age // 4 + age % 2, 9 - age))
+        return layer(drawn, outline=False)
+
+    for i in range(24):        # a ball that breathes
+        body = rows(CURL)
+        if i % 6 >= 3:
+            del body[4]
+        out.append(scene([bed, layer(art("\n".join(body), 4, 19 - len(body)))], over=[snore(i)]))
+
+    def lie(mood, up, swing, over=()):
+        tail = tail_of((17, 18), (19, 18), (20, 20), (20 - swing, 22))
+        out.append(scene([bed, layer(tail, art(LIE, 6, 15))], (4, 12 - up), mood, over))
+
+    lie(BLINK, 1, 0)
+    for i in range(3):
+        lie(YAWN, 2, i % 2)
+    for mood in (None, None, LEFT, LEFT, BLINK, {**RIGHT, **TWITCH}, RIGHT, {**RIGHT, **TWITCH}, None, BLINK, None, BLINK):
+        lie(mood, 2, len(out) // 2 % 2)
+    for i in range(12):        # nods off again, chin on its paws
+        lie({**BLINK, **(TWITCH if i == 7 else {})}, 0, i // 3 % 2, [snore(i)])
     return out
 
 
-SCENES = {"running": (running(), 10), "unseen": (eating(), 5), "waiting": (waving(), 4), "idle": (sleeping(), 1.5)}
-
+SCENES = {"running": (running(), 12), "unseen": (eating(), 7), "waiting": (meowing(), 8), "idle": (sleeping(), 4)}
 
 # ---------------------------------------------------------------- colours and PNG
 
@@ -299,8 +359,10 @@ def palette(coat):
     base = named["base"]
     light = (base[0] * 299 + base[1] * 587 + base[2] * 114) / 1000
     # The island is black and the page may be white, so a dark cat gets a lighter rim and others a darker one.
-    colours["#"] = mix(base, (190, 190, 205), 0.42) if light < 90 else mix(base, (58, 40, 34), 0.72)
-    colours["d"] = mix(base, (30, 24, 30), 0.28)
+    colours["#"] = mix(base, (190, 190, 205), 0.42) if light < 90 else mix(base, (16, 10, 22), 0.92)
+    colours["D"] = mix(base, colours["#"], 0.6)
+    colours["d"] = mix(base, (30, 24, 30), 0.28) if light < 90 else mix(base, colours["#"], 0.22)
+    colours["l"] = mix(base, (225, 225, 235), 0.75) if light < 90 else colours["#"]
     return colours
 
 
@@ -319,21 +381,26 @@ def png(width, height, pixels):
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
 
 
-def strip(status, coat, part="all"):
-    """A status as a PNG strip. part "under" or "over" leaves the head out, for a photo to go in between."""
+SOFT = set("b12wxdD")  # fur
+
+
+def strip(status, coat):
+    """A status as a PNG strip."""
     scenes, _ = SCENES[status]
     colours = palette(coat)
-    pixels = {}
+    drawn = {}
     for i, s in enumerate(scenes):
-        layers = {"under": s["under"], "over": s["over"]}.get(part, s["under"] + [s["head"]] + s["over"])
-        for one in layers:
+        for one in s:
             for (x, y), c in one.items():
                 if 0 <= x < SIZE and 0 <= y < SIZE:
-                    pixels[i * SIZE + x, y] = colours[c]
-    return png(SIZE * len(scenes), SIZE, pixels)
+                    at = i * SIZE + x, y
+                    # One part of the cat in front of another: a softer line than the one around the whole cat.
+                    soft = c == "#" and drawn.get(at, "#") in SOFT
+                    drawn[at] = "D" if soft else c
+    return png(SIZE * len(scenes), SIZE, {at: colours[c] for at, c in drawn.items()})
 
 
 def meta():
-    """status -> frame count, speed, and where the head sits in each frame."""
-    return {st: {"frames": len(scenes), "fps": fps, "heads": [s["head_at"] for s in scenes]}
+    """status -> frame count and speed."""
+    return {st: {"frames": len(scenes), "fps": fps}
             for st, (scenes, fps) in SCENES.items()}

@@ -164,7 +164,7 @@ class Pet:
         if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 33:
             raise ValueError("not a PNG")
         width, height = struct.unpack(">II", png[16:24])
-        if type(frames) is not int or not 1 <= frames <= 24 or not 8 <= height <= 256 or width != height * frames:
+        if type(frames) is not int or not 1 <= frames <= 96 or not 8 <= height <= 256 or width != height * frames:
             raise ValueError("bad strip size")
         if type(fps) not in (int, float) or not 0.5 <= fps <= 20:
             raise ValueError("bad speed")
@@ -1451,7 +1451,7 @@ class Handler(BaseHTTPRequestHandler):
         coat = ["#" + c for c in query.get("coat", [""])[0].split("-")]
         if not agent_hub_pet.is_coat(coat):
             return self.send(400, {"error": "bad colours"})
-        self.send(200, agent_hub_pet.strip(status, coat, query.get("part", ["all"])[0]), "image/png")
+        self.send(200, agent_hub_pet.strip(status, coat), "image/png")
 
     def do_POST(self):
         if self.path not in ("/api/open", "/api/seen", "/api/pin", "/api/enter", "/api/pet", "/api/pet/photo"):
