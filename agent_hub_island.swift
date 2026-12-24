@@ -543,11 +543,10 @@ struct Row: View {
     var big = false
     @State private var hover = false
 
+    /// The icon already says which app it is, so only the project is spelled out.
     var subtitle: String {
-        let app = hub.apps[s.app]?.name ?? s.app
-        let project = s.projectName ?? ""
         if big, s.status == "waiting", let pv = s.preview, !pv.isEmpty { return pv }
-        return project.isEmpty ? app : "\(app) · \(project)"
+        return s.projectName ?? ""
     }
 
     var body: some View {
@@ -562,8 +561,10 @@ struct Row: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title.isEmpty ? L("（无标题）", "(untitled)") : s.title)
                     .font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
-                Text(subtitle.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: 11)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle.replacingOccurrences(of: "\n", with: " "))
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+                }
             }
             Spacer(minLength: 6)
             if let cat = hub.cats[s.status] { Cat(frames: cat, size: big ? 36 : 24) }
