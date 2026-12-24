@@ -8,11 +8,11 @@ When you have a dozen agents working across three apps, it's hard to tell which 
 
 ## Download the macOS app
 
-**[Download Agent Hub 1.0.8 for Apple Silicon (.dmg)](https://github.com/sagezhzhz/agent-hub/releases/download/v1.0.8/Agent-Hub-1.0.8-macOS-arm64.dmg)** · [All releases](https://github.com/sagezhzhz/agent-hub/releases/latest)
+**[Download Agent Hub 1.0.9 for Apple Silicon (.dmg)](https://github.com/sagezhzhz/agent-hub/releases/download/v1.0.9/Agent-Hub-1.0.9-macOS-arm64.dmg)** · [All releases](https://github.com/sagezhzhz/agent-hub/releases/latest)
 
 Requires an **Apple Silicon (M-series) Mac running macOS 13 or later**. Open the DMG, drag **Agent Hub** into **Applications**, and launch it. Python, Xcode and a terminal are not needed. The app opens its own window, includes the notch island, and keeps running in the background when you close the window (click its Dock icon to bring it back). Press `⌘Q` to quit it and stop its background service.
 
-From 1.0.3 on, Agent Hub updates itself (or choose Agent Hub → 检查更新… to check now). This release is **Developer ID signed and Apple-notarized**, with a notarization ticket attached to the DMG. Quit the previous version before replacing it; local read-state data is preserved. Intel and Windows installers are not included. See the [release notes and SHA-256 checksum](https://github.com/sagezhzhz/agent-hub/releases/tag/v1.0.8) and [desktop build instructions](desktop/README.md).
+From 1.0.3 on, Agent Hub updates itself (or choose Agent Hub → 检查更新… to check now). This release is **Developer ID signed and Apple-notarized**, with a notarization ticket attached to the DMG. Quit the previous version before replacing it; local read-state data is preserved. Intel and Windows installers are not included. See the [release notes and SHA-256 checksum](https://github.com/sagezhzhz/agent-hub/releases/tag/v1.0.9) and [desktop build instructions](desktop/README.md).
 
 ![Status board with four columns: needs you, just finished, running, recent](docs/status-board.png)
 
