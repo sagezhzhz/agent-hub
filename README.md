@@ -33,11 +33,12 @@ Narrow the window and it turns into a single stacked list, so it can sit beside 
 - **Click to jump** — opens the conversation in its own app via the app's URL scheme (`codex://`, `claude://`, `grokbot://`, `workbuddy-ai://`, `cursor://`, `antigravity://`).
 - **Fits a sidebar** — 4 columns when wide, 2×2 at half screen, a single stacked column when narrowed beside your agent app.
 - **Notch island** — a Dynamic Island–style strip around the MacBook notch (top of the menu bar on other Macs) shows how many agents need you, pops open when one starts waiting or finishes, and lists them on hover; click a row to jump in. Prebuilt in the desktop app; when running from source, it needs Xcode Command Line Tools and macOS 12+ and is compiled once on first launch.
+- **Status cat** — a pixel cat acts out each status on the board and in the island: it waves when an agent needs you, eats when one has finished, runs while one is running, and sleeps otherwise. Pick a built-in coat, or click **Cat** and choose a photo of your own: you get a pixel cat in its colours, or its real face on a pixel body. You can also use your own picture or GIF for any status, or turn the cat off. Photos are processed on your Mac. Cutting the cat out of its background needs macOS 14+.
 - **Keyboard** — arrows to move, `Enter` to open, `Space` to peek at the last message, `U` to mark as viewed, `/` to search.
 - **Real app icons** — each card shows the app's own logo and name, taken from the apps installed on your Mac.
 - **Private and read-only** — everything stays on your Mac. It never modifies the apps' data and makes no network requests.
 - **English and Chinese** — follows your system language; add `?lang=en` or `?lang=zh` to the URL to switch.
-- **No dependencies** — one Python file (standard library only) and one HTML page. Light and dark mode.
+- **No dependencies** — plain Python (standard library only) and one HTML page. Light and dark mode.
 
 ## Requirements for running from source
 
@@ -81,7 +82,7 @@ Options:
 | Needs you | not available in Codex's local data | session is waiting for input or confirmation | bot is awaiting your reply | task is waiting for your input | agent is waiting for you to act | it asked you a question (a question card, or a reply ending in a question that you haven't opened yet, within 24 h), or is waiting for your approval or review |
 | Just finished | finished after you last opened it from Agent Hub | finished after you last focused it in Claude | unread messages, or activity after you last viewed it | completed after you last opened it from Agent Hub | unread, or new activity after you last read it | marked unread, or changed after you last viewed it in Antigravity |
 
-Agent Hub remembers which finished conversations you opened (or marked with `U`) in `agent_hub_state.json` next to the script. Besides that, it only writes a cached PNG of each app's icon to `~/Library/Caches/agent-hub`. On first launch only the last 6 hours count as "just finished", so your history doesn't flood the column.
+Agent Hub remembers which finished conversations you opened (or marked with `U`) in `agent_hub_state.json` next to the script. A cat you choose is saved in `agent_hub_cat/` beside it; of your photo, only the finished cat pictures are kept. Besides that, it only writes a cached PNG of each app's icon to `~/Library/Caches/agent-hub`. On first launch only the last 6 hours count as "just finished", so your history doesn't flood the column.
 
 The desktop app stores its viewed-state file in `~/Library/Application Support/Agent Hub/`, separate from the app bundle so it survives updates. Desktop logs are available from **Agent Hub → 打开日志 (Open log)** in the menu bar.
 

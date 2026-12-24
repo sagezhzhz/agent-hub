@@ -9,10 +9,15 @@
 // in that app's window and exits: for apps like Antigravity, whose URL scheme can't open one
 // conversation but whose sidebar links can. It needs Accessibility access; --prompt asks for it.
 // Exit status: 0 pressed, 2 no Accessibility access, 3 link not found, 4 press failed.
+//
+// `agent-hub-island --read-photo <picture> <out.png>` decodes a picture for the cat dialog and exits: it
+// writes the frames side by side and prints their count, speed and the cat's head as JSON.
 
 import AppKit
 import ApplicationServices
+import ImageIO
 import SwiftUI
+import Vision
 
 func axValue(_ element: AXUIElement, _ name: String) -> AnyObject? {
     var value: AnyObject?
@@ -63,7 +68,117 @@ func pressLink(bundleID: String, path: String, prompt: Bool) -> Int32 {
     return 3
 }
 
+// ---------------------------------------------------------------- pictures for the cat
+
+/// Any picture macOS can open (HEIC, JPEG, PNG, GIF…), upright and at most `side` pixels, as up to 24 frames.
+func loadFrames(_ path: String, side: Int) -> (frames: [CGImage], fps: Double) {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return ([], 1) }
+    let count = CGImageSourceGetCount(source)
+    let type = CGImageSourceGetType(source) as String? ?? ""
+    // Only these are animations; a HEIC or TIFF with several images is still one photo.
+    let animated = count > 1 && ["com.compuserve.gif", "public.png", "org.webmproject.webp", "public.heics"].contains(type)
+    let picks = animated ? Array(stride(from: 0, to: count, by: max(1, Int((Double(count) / 24).rounded(.up))))) : [CGImageSourceGetPrimaryImageIndex(source)]
+    let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                   kCGImageSourceThumbnailMaxPixelSize: side] as [CFString: Any]
+    let frames = picks.compactMap { CGImageSourceCreateThumbnailAtIndex(source, $0, options as CFDictionary) }
+    var seconds = 0.0
+    if animated {
+        for i in 0..<count {
+            let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any] ?? [:]
+            let delays = props.values.compactMap { ($0 as? [String: Any])?["DelayTime"] as? Double }
+            seconds += max(delays.first ?? 0.1, 0.02)
+        }
+    }
+    return (frames, seconds > 0 ? min(20, max(0.5, Double(frames.count) / seconds)) : 1)
+}
+
+func hasTransparency(_ image: CGImage) -> Bool {
+    guard ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo) else { return false }
+    var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
+    let context = CGContext(data: &pixels, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 128,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    context?.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+    return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] < 128 }.count > 20
+}
+
+/// The animal lifted off its background, or nil when macOS can't (before 14) or finds no subject.
+func cutOut(_ image: CGImage, animal: CGRect?) -> CGImage? {
+    guard #available(macOS 14.0, *) else { return nil }
+    let request = VNGenerateForegroundInstanceMaskRequest()
+    let handler = VNImageRequestHandler(cgImage: image)
+    guard (try? handler.perform([request])) != nil, let found = request.results?.first else { return nil }
+    var wanted = found.allInstances
+    if let animal = animal, wanted.count > 1 {
+        // Keep the subject that fills most of the animal's box, not the person or cushion next to it.
+        let map = found.instanceMask
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        if let base = CVPixelBufferGetBaseAddress(map) {
+            let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map), stride = CVPixelBufferGetBytesPerRow(map)
+            var votes: [Int: Int] = [:]
+            for i in 0..<24 {
+                for j in 0..<24 {
+                    let x = Int((animal.minX + animal.width * (CGFloat(i) + 0.5) / 24) * CGFloat(w))
+                    let y = Int((1 - animal.minY - animal.height * (CGFloat(j) + 0.5) / 24) * CGFloat(h))
+                    guard (0..<w).contains(x), (0..<h).contains(y) else { continue }
+                    let label = Int(base.load(fromByteOffset: y * stride + x, as: UInt8.self))
+                    if label > 0 { votes[label, default: 0] += 1 }
+                }
+            }
+            if let best = votes.max(by: { $0.value < $1.value }) { wanted = IndexSet(integer: best.key) }
+        }
+    }
+    guard let buffer = try? found.generateMaskedImage(ofInstances: wanted, from: handler, croppedToInstancesExtent: false) else { return nil }
+    let ci = CIImage(cvPixelBuffer: buffer)
+    return CIContext().createCGImage(ci, from: ci.extent)
+}
+
+/// Square around the head in 0…1 image widths/heights from the top left, from ear, eye and nose positions.
+func headBox(_ image: CGImage) -> [Double]? {
+    let w = Double(image.width), h = Double(image.height)
+    guard #available(macOS 14.0, *) else { return nil }
+    let request = VNDetectAnimalBodyPoseRequest()
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    guard let points = try? request.results?.first?.recognizedPoints(.head).values.filter({ $0.confidence > 0.3 }),
+          points.count >= 3 else { return nil }
+    let xs = points.map { Double($0.location.x) * w }, ys = points.map { (1 - Double($0.location.y)) * h }
+    let midX = (xs.min()! + xs.max()!) / 2, midY = (ys.min()! + ys.max()!) / 2
+    let side = max(xs.max()! - xs.min()!, ys.max()! - ys.min()!) * 1.45
+    return [(midX - side / 2) / w, (midY - side * 0.46) / h, side / w, side / h]
+}
+
+func readPhoto(_ path: String, to out: String) -> Int32 {
+    var (frames, fps) = loadFrames(path, side: 640)
+    if frames.count > 1 { (frames, _) = loadFrames(path, side: 192) }
+    guard let first = frames.first else { return 1 }
+    var cut = hasTransparency(first)
+    var head: [Double]?
+    if frames.count == 1 {
+        let request = VNRecognizeAnimalsRequest()
+        try? VNImageRequestHandler(cgImage: first).perform([request])
+        let animal = request.results?.max { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }?.boundingBox
+        head = headBox(first)
+        if !cut, let lifted = cutOut(first, animal: animal) { frames = [lifted]; cut = true }
+    }
+    let w = first.width, h = first.height
+    guard let context = CGContext(data: nil, width: w * frames.count, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 1 }
+    for (i, frame) in frames.enumerated() { context.draw(frame, in: CGRect(x: i * w, y: 0, width: w, height: h)) }
+    guard let sheet = context.makeImage(),
+          let file = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out) as CFURL, "public.png" as CFString, 1, nil) else { return 1 }
+    CGImageDestinationAddImage(file, sheet, nil)
+    guard CGImageDestinationFinalize(file) else { return 1 }
+    var info: [String: Any] = ["frames": frames.count, "fps": fps, "cut": cut]
+    if let head = head { info["head"] = head }
+    guard let json = try? JSONSerialization.data(withJSONObject: info) else { return 1 }
+    FileHandle.standardOutput.write(json)
+    return 0
+}
+
 let args = CommandLine.arguments
+if args.count >= 4, args[1] == "--read-photo" {
+    exit(readPhoto(args[2], to: args[3]))
+}
 if args.count >= 4, args[1] == "--press-link" {
     exit(pressLink(bundleID: args[2], path: args[3], prompt: args.contains("--prompt")))
 }
@@ -75,6 +190,7 @@ func L(_ zhText: String, _ en: String) -> String { zh ? zhText : en }
 
 let ear: CGFloat = 6        // the little outward flare where the island meets the screen edge
 let wing: CGFloat = 44      // width added on each side of the notch when compact
+let catWing: CGFloat = 56   // the same, with room for a cat next to the count
 let rowH: CGFloat = 40
 let maxRows = 6
 let pinPaneW: CGFloat = 190   // the current-projects pane on the left of the open island
@@ -103,8 +219,18 @@ struct Pin: Decodable, Equatable {
     var projectKey: String { "folder:" + folder }
 }
 
+/// The cat that acts out each status; its pictures are strips of square frames served at /pet/<status>.png.
+struct Pet: Decodable, Equatable {
+    struct Strip: Decodable, Equatable { let frames: Int; let fps: Double }
+    let mode: String
+    let rev: Double
+    let states: [String: Strip]
+}
+
+struct CatFrames { let images: [CGImage]; let fps: Double }
+
 struct AppMeta: Decodable { let name: String; let letter: String; let color: String }
-struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta]; let pinned: [Pin]? }
+struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta]; let pinned: [Pin]?; let pet: Pet? }
 
 struct Geo: Equatable {
     var notchW: CGFloat = 0
@@ -128,6 +254,9 @@ final class Hub: ObservableObject {
     @Published var pins: [Pin] = []
     @Published var focus: String?      // projectKey of the pinned project hovered on the left; nil = all
 
+    @Published var cats: [String: CatFrames] = [:]   // by status; empty when the cat is off
+
+    private var pet: Pet?
     private var known: Set<String>?   // waiting/unseen keys from the last poll; nil until the first one
     private var iconTried: Set<String> = []
     private var misses = 0
@@ -148,7 +277,7 @@ final class Hub: ObservableObject {
     }
 
     var size: CGSize {
-        let compactW = geo.notchW + 2 * wing + 2 * ear
+        let compactW = geo.notchW + 2 * (cats.isEmpty ? wing : catWing) + 2 * ear
         switch mode {
         case .hidden: return CGSize(width: geo.notchW + 2 * ear, height: geo.notchH)
         case .compact: return CGSize(width: compactW, height: geo.notchH)
@@ -191,6 +320,7 @@ final class Hub: ObservableObject {
         let r = recent.filter { $0.status == "running" }
         apps = p.apps
         for app in p.apps.keys where !iconTried.contains(app) { loadIcon(app) }
+        if p.pet != pet { loadCats(p.pet) }
         let newPins = p.pinned ?? []
         if newPins != pins { withAnimation(spring) { pins = newPins } }
         if let f = focus, !pins.contains(where: { $0.projectKey == f }) { focus = nil }
@@ -219,6 +349,35 @@ final class Hub: ObservableObject {
             guard (resp as? HTTPURLResponse)?.statusCode == 200, let data = data, let img = NSImage(data: data) else { return }
             DispatchQueue.main.async { self.icons[app] = img }
         }.resume()
+    }
+
+    /// Swap cats only once every strip has arrived, so a change never shows half of each.
+    private func loadCats(_ wanted: Pet?) {
+        pet = wanted
+        guard let wanted = wanted, wanted.mode != "off" else {
+            withAnimation(spring) { cats = [:] }
+            return
+        }
+        var loaded: [String: CatFrames] = [:]
+        let group = DispatchGroup()
+        for (status, strip) in wanted.states {
+            group.enter()
+            URLSession.shared.dataTask(with: URL(string: "\(base)/pet/\(status).png")!) { data, _, _ in
+                DispatchQueue.main.async {
+                    defer { group.leave() }
+                    guard strip.frames > 0, let data = data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                          let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil), sheet.width == sheet.height * strip.frames else { return }
+                    let side = sheet.height
+                    let images = (0..<strip.frames).compactMap { sheet.cropping(to: CGRect(x: $0 * side, y: 0, width: side, height: side)) }
+                    loaded[status] = CatFrames(images: images, fps: strip.fps)
+                }
+            }.resume()
+        }
+        group.notify(queue: .main) {
+            guard self.pet == wanted else { return }
+            if loaded.count == wanted.states.count { withAnimation(spring) { self.cats = loaded } }
+            else { self.pet = nil }  // try again on the next poll
+        }
     }
 
     func open(_ s: Session) {
@@ -327,6 +486,21 @@ struct Spinner: View {
     }
 }
 
+struct Cat: View {
+    let frames: CatFrames
+    var size: CGFloat = 24   // the drawings are 24 pixels, so multiples of 12 stay sharp
+
+    var body: some View {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || frames.images.count < 2
+        TimelineView(.animation(minimumInterval: 1 / frames.fps, paused: still)) { t in
+            let i = still ? 0 : Int(t.date.timeIntervalSinceReferenceDate * frames.fps) % frames.images.count
+            Image(decorative: frames.images[i], scale: 1).resizable()
+                .interpolation(frames.images[i].width <= 32 ? .none : .high)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 func statusText(_ s: String) -> String {
     switch s {
     case "waiting": return L("需要你处理", "Needs you")
@@ -362,6 +536,7 @@ struct Row: View {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 6)
+            if let cat = hub.cats[s.status] { Cat(frames: cat, size: big ? 36 : 24) }
             Text(statusText(s.status)).font(.system(size: 11, weight: .medium)).foregroundColor(statusColor(s.status))
         }
         .padding(.horizontal, 10)
@@ -425,7 +600,11 @@ struct IslandView: View {
 
     var rightWing: some View {
         HStack(spacing: 3) {
-            if hub.total == 0 {
+            if let cat = hub.cats[lead?.status ?? "idle"] {
+                Cat(frames: cat)
+                if !hub.waiting.isEmpty { Text("\(hub.waiting.count)").foregroundColor(waitColor) }
+                else if !hub.unseen.isEmpty { Text("\(hub.unseen.count)").foregroundColor(unseenColor) }
+            } else if hub.total == 0 {
                 // Only pinned projects: a quiet marker that the island opens to them.
                 Image(systemName: "folder").font(.system(size: 12)).foregroundColor(.white.opacity(0.45))
             } else if !hub.waiting.isEmpty {
@@ -439,7 +618,7 @@ struct IslandView: View {
             }
         }
         .font(.system(size: 13, weight: .semibold).monospacedDigit())
-        .frame(width: 30, alignment: .trailing)
+        .frame(width: hub.cats.isEmpty ? 30 : 46, alignment: .trailing)
     }
 
     var footer: some View {

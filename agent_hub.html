@@ -113,6 +113,46 @@
   .peek .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .btn { min-height: 44px; border-radius: 9px; padding: 0 16px; cursor: pointer; font-size: 13.5px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); }
   .btn.primary { background: var(--chip-on); color: var(--chip-on-text); border-color: var(--chip-on); font-weight: 600; flex-grow: 1; justify-content: center; }
+  /* The cat: a strip of square frames, stepped through sideways. Sizes that are multiples of 12px keep its pixels sharp. */
+  .cat { --s: 24px; display: inline-block; flex-shrink: 0; width: var(--s); height: var(--s); background-repeat: no-repeat; background-size: auto 100%;
+    animation: cat var(--dur) steps(var(--n)) infinite; }
+  .cat.crisp { image-rendering: pixelated; }
+  .cat.still { animation: none; }
+  @keyframes cat { to { background-position-x: calc(var(--s) * var(--n) * -1); } }
+  @media (prefers-reduced-motion: reduce) { .cat { animation: none; } }
+  .col-head .cat { --s: 48px; margin: -20px 0 -10px -2px; }
+  .col-head .cat.still { opacity: 0.4; }
+  .card .time .cat { margin: -6px 0; }
+  .cat-btn { border: 0; background: none; color: var(--muted); border-radius: 9px; padding: 4px 10px 4px 6px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; }
+  .cat-btn:hover { background: var(--chip); color: var(--text); }
+  #cat { width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; }
+  .cats { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+  .cats h3 { margin: 0; font-size: 18px; }
+  .cats p { margin: 0; font-size: 13px; color: var(--muted); }
+  .cats .seg { align-self: flex-start; }
+  .stage { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .stage > div { border-radius: 12px; padding: 12px 6px 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-width: 0; }
+  .stage .cat { --s: 96px; }
+  .stage b { font-size: 13px; font-weight: 600; } .stage small { font-size: 12px; color: var(--muted); }
+  .link { border: 0; background: none; padding: 4px 6px; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 6px; }
+  .link:hover { color: var(--text); }
+  .coats { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
+  .coats button { border: 1px solid var(--line); background: none; border-radius: 10px; padding: 8px 4px; cursor: pointer; font-size: 12.5px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .coats button:hover { background: var(--soft); }
+  .coats button[aria-checked="true"] { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+  .coats .cat { --s: 48px; }
+  .mine { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+  .crop { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  .crop canvas { width: 160px; height: 160px; border-radius: 12px; background: var(--soft); cursor: grab; touch-action: none; }
+  .crop canvas:active { cursor: grabbing; }
+  .crop label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  .paints { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+  .paints label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+  .paints input { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+  .cats .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .cats .actions .btn.primary { flex-grow: 0; min-width: 96px; }
+  .cats :focus-visible, .cat-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 480px) { .stage { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* Medium (half a screen): status columns go 2×2. */
   @media (max-width: 1100px) {
     .board:not(.projects) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -152,6 +192,7 @@
       <h1>Agent Hub</h1>
       <p class="meta" id="meta" data-i18n="loading"></p>
     </div>
+    <button type="button" class="cat-btn" id="cat-btn" aria-haspopup="dialog" data-i18n="cat"></button>
     <div class="seg" role="group" data-i18n-aria="view">
       <button type="button" data-view="status" data-i18n="byStatus"></button>
       <button type="button" data-view="project" data-i18n="byProject"></button>
@@ -170,6 +211,7 @@
 </div>
 
 <dialog id="peek"><div class="peek" id="peek-body"></div></dialog>
+<dialog id="cat" data-i18n-aria="catTitle"><div class="cats" id="cat-body"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -196,6 +238,14 @@ const STRINGS = {
     enterNote: { claude: "新建一个停在这个文件夹的会话", antigravity: "打开这个项目最近的对话", cursor: "在编辑器里打开文件夹", codex: "只能新建对话，Codex 的链接不能指定文件夹" },
     justNow: "刚刚", minAgo: n => `${n} 分钟前`, hrAgo: n => `${n} 小时前`, yesterday: "昨天", daysAgo: n => `${n} 天前`,
     mins: m => `${m} 分钟`, hrsMins: (h, m) => `${h} 小时 ${m} 分钟`,
+    cat: "小猫", catTitle: "小猫状态", catHint: "每个状态由一只小猫来演。灵动岛里也是它。",
+    catActs: { waiting: "招手", unseen: "吃饭", running: "奔跑", idle: "睡觉" }, catBuiltin: "内置小猫", catMine: "我的小猫", catOff: "不用小猫",
+    catCoats: { orange: "橘猫", tabby: "狸花", black: "黑猫", tuxedo: "奶牛", white: "白猫", calico: "三花", siamese: "暹罗" },
+    catUpload: "上传小猫照片", catUploadAgain: "换一张照片", catReading: "正在处理照片…", catPrivate: "照片只在这台 Mac 上处理，不会上传到网络。",
+    catStart: "上传一张露出正脸的照片，会按它的毛色画出一只像素小猫，也可以直接用照片里的脸。",
+    catPixel: "像素小猫", catFace: "照片大头", catStyle: "样式", catCrop: "拖动照片，把脸放进圆圈里", catZoom: "缩放",
+    catColours: "毛色", catParts: ["底色", "花纹", "斑块", "肚子和嘴", "耳朵和爪子", "眼睛"],
+    catReplace: "换成图片", catReset: "恢复", catBadPhoto: "读不了这张图片，换一张试试", catSaved: "已换上新的小猫", catSavedOff: "已关闭小猫", save: "保存", cancel: "取消",
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
   },
   en: {
@@ -218,6 +268,14 @@ const STRINGS = {
     enterNote: { claude: "New session in this folder", antigravity: "Opens the project's latest conversation", cursor: "Opens the folder in the editor", codex: "New thread only; Codex links can't name a folder" },
     justNow: "just now", minAgo: n => `${n} min ago`, hrAgo: n => `${n} hr ago`, yesterday: "yesterday", daysAgo: n => `${n} days ago`,
     mins: m => `${m} min`, hrsMins: (h, m) => `${h} hr ${m} min`,
+    cat: "Cat", catTitle: "Status cat", catHint: "A cat acts out each status, here and in the notch island.",
+    catActs: { waiting: "Waving", unseen: "Eating", running: "Running", idle: "Sleeping" }, catBuiltin: "Built in", catMine: "My cat", catOff: "No cat",
+    catCoats: { orange: "Orange", tabby: "Tabby", black: "Black", tuxedo: "Tuxedo", white: "White", calico: "Calico", siamese: "Siamese" },
+    catUpload: "Choose a photo of your cat", catUploadAgain: "Choose another photo", catReading: "Working on the photo…", catPrivate: "Photos are processed on this Mac and never uploaded.",
+    catStart: "Pick a photo that shows your cat's face. You get a pixel cat in its colours, or its real face on a pixel body.",
+    catPixel: "Pixel cat", catFace: "Photo face", catStyle: "Style", catCrop: "Drag the photo until the face fills the circle", catZoom: "Zoom",
+    catColours: "Coat", catParts: ["Base", "Markings", "Patches", "Belly and muzzle", "Ears and paws", "Eyes"],
+    catReplace: "Use a picture", catReset: "Reset", catBadPhoto: "Couldn't read that picture. Try another one", catSaved: "Your new cat is in", catSavedOff: "Cat turned off", save: "Save", cancel: "Cancel",
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
   },
 };
@@ -362,7 +420,7 @@ function visibleSessions() {
 
 function card(s, { showStatus }) {
   // On the project board the column is the project, so the status icon takes the source's place.
-  const status = showStatus ? statusIcon(s.status, 14) : null;
+  const status = showStatus ? statusMark(s.status, 14) : null;
   if (status) { status.setAttribute("role", "img"); status.setAttribute("aria-label", STATUS_TEXT[s.status]); status.removeAttribute("aria-hidden"); }
   return el("button", {
     type: "button",
@@ -400,7 +458,7 @@ function renderStatusBoard(board, items) {
   board.className = "board";
   for (const c of COLUMNS) {
     board.append(column({
-      key: "status:" + c.key, cls: c.cls, title: c.title, icon: statusIcon(c.key),
+      key: "status:" + c.key, cls: c.cls, title: c.title, icon: statusMark(c.key, 16, { still: !items.some(s => s.status === c.key) }),
       items: items.filter(s => s.status === c.key),
       limit: c.key === "idle" ? pageSize("idle") : 0, showStatus: false,
     }));
@@ -526,7 +584,7 @@ function renderFilters() {
 function render() {
   renderFilters();
   renderPins();
-  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+  document.querySelectorAll("header .seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
 
   const items = visibleSessions();
   const board = document.getElementById("board");
@@ -555,6 +613,7 @@ async function refresh() {
     const res = await fetch("/api/sessions?lang=" + LANG, { cache: "no-store" });
     data = await res.json();
     if (data.apps) APPS = Object.fromEntries(Object.entries(data.apps).map(([k, a]) => [k, [a.name, a.letter, a.color]]));
+    await syncCat(data.pet);
     if (!document.getElementById("peek").open) render();
   } catch {
     document.getElementById("meta").textContent = T.offline;
@@ -596,7 +655,7 @@ function showPeek(s) {
   document.getElementById("peek-body").replaceChildren(
     el("div", { class: "src", style: "display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)" },
       appBadge(s.app), "· " + sourceLabel(s),
-      el("span", { style: "margin-left:auto;display:flex;gap:6px;align-items:center" }, statusIcon(s.status, 13), STATUS_TEXT[s.status])),
+      el("span", { style: "margin-left:auto;display:flex;gap:6px;align-items:center" }, statusMark(s.status, 13), STATUS_TEXT[s.status])),
     el("h3", {}, titleOf(s)),
     el("p", {}, s.preview || T.noPreview),
     el("div", { class: "actions" },
@@ -605,6 +664,405 @@ function showPeek(s) {
       el("button", { type: "button", class: "btn", onclick: () => dlg.close() }, T.close)));
   dlg.showModal();
 }
+
+// ---------- the cat: each status is a strip of square frames (see agent_hub_pet.py)
+
+const STATUSES = COLUMNS.map(c => c.key);
+let cats = null;       // status -> strip being shown; null = no cat, use the plain icons
+let catRev = null;     // mode + revision of the cat that was last loaded
+
+// A strip: { url, frames, fps, size }. size is the frame's height in pixels.
+function stripFrom(url, frames, fps) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => ok({ url, img, frames, fps, size: img.height });
+    img.onerror = () => fail(new Error("strip"));
+    img.src = url;
+  });
+}
+
+async function fetchStrip(path, frames, fps) {
+  const res = await fetch(path, { cache: "no-store" });
+  if (!res.ok) throw new Error(res.status);
+  return stripFrom(URL.createObjectURL(await res.blob()), frames, fps);
+}
+
+const canvasStrip = (canvas, frames, fps) => stripFrom(canvas.toDataURL("image/png"), frames, fps);
+
+function catView(strip, { still = false } = {}) {
+  const dur = strip.frames / strip.fps;
+  // The board is rebuilt every few seconds; starting from the clock keeps the cat from jumping back each time.
+  return el("span", { class: "cat" + (strip.size <= 32 ? " crisp" : "") + (still || strip.frames < 2 ? " still" : ""), "aria-hidden": "true",
+    style: `background-image:url("${strip.url}");--n:${strip.frames};--dur:${dur}s;animation-delay:-${(Date.now() / 1000 % dur).toFixed(3)}s` });
+}
+
+// The cat for a status, or the plain icon when the cat is off.
+function statusMark(status, iconSize, opts) {
+  return cats ? catView(cats[status], opts) : statusIcon(status, iconSize);
+}
+
+async function syncCat(pet) {
+  const rev = pet ? pet.mode + pet.rev : "off";
+  if (rev === catRev) return;
+  try {
+    const loaded = !pet || pet.mode === "off" ? null : Object.fromEntries(await Promise.all(STATUSES.map(
+      async st => [st, await fetchStrip(`/pet/${st}.png`, pet.states[st].frames, pet.states[st].fps)])));
+    for (const s of Object.values(cats || {})) URL.revokeObjectURL(s.url);
+    cats = loaded; catRev = rev;
+    document.getElementById("cat-btn").replaceChildren(cats ? catView(cats.waiting, { still: true }) : "", T.cat);
+  } catch { /* the plain icons, or the previous cat, stay until the next refresh */ }
+}
+
+// ---------- cat dialog
+
+const FACE = 96;        // frame size for a cat with a photo's face: four times the drawings
+let draft = null;       // what the dialog is editing; null while it is closed
+let drawing = 0;        // number of the latest redraw, so a slow earlier one can't overwrite it
+
+const catDialog = document.getElementById("cat");
+const newCanvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+const drawnStrip = (st, coat, part = "all") =>
+  fetchStrip(`/pet/draw/${st}.png?part=${part}&coat=${coat.map(c => c.slice(1)).join("-")}`, draft.info.drawn[st].frames, draft.info.drawn[st].fps);
+
+async function openCats() {
+  try {
+    const info = await (await fetch("/api/pet", { cache: "no-store" })).json();
+    draft = { info, mode: info.mode === "off" ? "builtin" : info.mode, coat: info.coat, colours: info.recipe || [...info.coats[info.coat]],
+      style: "pixel", photo: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
+    if (info.custom) {
+      draft.saved = Object.fromEntries(await Promise.all(STATUSES.map(async st => {
+        const s = info.custom[st];
+        return [st, await stripFrom("data:image/png;base64," + s.png, s.frames, s.fps)];
+      })));
+    }
+    for (const [name, coat] of Object.entries(info.coats)) draft.thumbs[name] = await drawnStrip("waiting", coat);
+    await redraw();
+    catDialog.showModal();
+  } catch { draft = null; toast(T.failed); }
+}
+
+async function redraw() {
+  const turn = ++drawing, d = draft;
+  const make = async st => {
+    if (d.mode === "builtin") return drawnStrip(st, d.info.coats[d.coat]);
+    if (d.own[st]) return d.own[st];
+    if (d.saved) return d.saved[st];
+    return d.style === "face" && d.photo ? faceStrip(st, d) : drawnStrip(st, d.colours);
+  };
+  const strips = Object.fromEntries(await Promise.all(STATUSES.map(async st => [st, await make(st)])));
+  if (turn !== drawing || draft !== d) return;
+  d.strips = strips;
+  renderCats();
+}
+const redrawSafely = () => redraw().catch(() => toast(T.failed));
+
+let redrawTimer;
+function redrawSoon() { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { if (draft) redrawSafely(); }, 120); }
+
+// A photo's face on the drawn body: body, face, then whatever is in front (bowl, paw).
+async function faceStrip(st, d) {
+  const { frames, fps, heads } = d.info.drawn[st];
+  const [under, over] = await Promise.all([drawnStrip(st, d.colours, "under"), drawnStrip(st, d.colours, "over")]);
+  const face = cropFace(d.photo, 120);
+  const canvas = newCanvas(FACE * frames, FACE), c = canvas.getContext("2d");
+  c.imageSmoothingEnabled = false;
+  c.drawImage(under.img, 0, 0, canvas.width, FACE);
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  const unit = FACE / 24, size = 60;
+  heads.forEach(([x, y], i) => {
+    c.save();
+    c.beginPath(); c.rect(i * FACE, 0, FACE, FACE); c.clip();
+    const cx = Math.min((x + 5) * unit, FACE - size / 2);
+    c.translate(i * FACE + cx, (y + 10) * unit - size / 2);
+    c.rotate({ running: [-4, 2, 4, 0][i % 4], unseen: i % 2 ? 5 : -2, waiting: i % 2 ? 4 : -4, idle: 10 }[st] * Math.PI / 180);
+    c.drawImage(face, -size / 2, -size / 2, size, size);
+    c.restore();
+  });
+  c.imageSmoothingEnabled = false;
+  c.drawImage(over.img, 0, 0, canvas.width, FACE);
+  return canvasStrip(canvas, frames, fps);
+}
+
+// The circled part of the photo with a white sticker edge.
+function cropFace(photo, size) {
+  const { x, y, side } = photo.crop, edge = size * 0.035, inner = size - edge * 2;
+  const cut = newCanvas(size, size), c = cut.getContext("2d");
+  c.beginPath(); c.arc(size / 2, size / 2, inner / 2, 0, Math.PI * 2); c.clip();
+  c.imageSmoothingQuality = "high";
+  const k = inner / side;
+  c.drawImage(photo.img, edge - (x - side / 2) * k, edge - (y - side / 2) * k, photo.img.width * k, photo.img.height * k);
+  const white = newCanvas(size, size), w = white.getContext("2d");
+  w.drawImage(cut, 0, 0);
+  w.globalCompositeOperation = "source-in"; w.fillStyle = "#fff"; w.fillRect(0, 0, size, size);
+  const out = newCanvas(size, size), o = out.getContext("2d");
+  for (let a = 0; a < 16; a++) o.drawImage(white, Math.cos(a * Math.PI / 8) * edge, Math.sin(a * Math.PI / 8) * edge);
+  o.drawImage(cut, 0, 0);
+  return out;
+}
+
+// The six coat colours, from the photo: its main colours, sorted into base, markings and white parts.
+function coatFrom(photo) {
+  const n = 72, small = newCanvas(n, n), c = small.getContext("2d", { willReadFrequently: true });
+  if (photo.cut) c.drawImage(photo.img, 0, 0, n, n);
+  else c.drawImage(cropFace(photo, n), 0, 0);   // no cut-out: only trust what's inside the circle
+  const px = c.getImageData(0, 0, n, n).data, points = [];
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 220) points.push([px[i], px[i + 1], px[i + 2]]);
+  if (points.length < 20) return null;
+  const light = p => p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114;
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  // Averages come out greyer than the fur looks, so the saturation goes up a little.
+  const hex = p => "#" + p.map(v => light(p) + (v - light(p)) * 1.25).map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+  points.sort((a, b) => light(a) - light(b));
+  let groups = [0.1, 0.35, 0.6, 0.9].map(q => ({ p: points[Math.floor(q * (points.length - 1))], n: 0 }));
+  for (let round = 0; round < 12; round++) {
+    const sums = groups.map(() => [0, 0, 0, 0]);
+    for (const p of points) {
+      let best = 0, d = Infinity;
+      groups.forEach((g, i) => { const e = (g.p[0] - p[0]) ** 2 + (g.p[1] - p[1]) ** 2 + (g.p[2] - p[2]) ** 2; if (e < d) { d = e; best = i; } });
+      p.forEach((v, i) => { sums[best][i] += v; }); sums[best][3]++;
+    }
+    groups = sums.map((s, i) => s[3] ? { p: s.slice(0, 3).map(v => v / s[3]), n: s[3] / points.length } : { p: groups[i].p, n: 0 });
+  }
+  groups = groups.filter(g => g.n > 0.05).sort((a, b) => b.n - a.n);
+  const isWhite = g => light(g.p) > 185 && Math.max(...g.p) - Math.min(...g.p) < 50;
+  const whites = groups.filter(isWhite), rest = groups.filter(g => !isWhite(g));
+  const whiteShare = whites.reduce((sum, g) => sum + g.n, 0);
+  if (!rest.length || whiteShare > 0.55) {   // a white cat, perhaps with patches
+    const base = [251, 249, 245], [a, b] = rest;
+    return [base, a ? a.p : base, (b || a || { p: base }).p, [255, 255, 255], base, [43, 35, 32]].map(hex);
+  }
+  const base = rest[0].p, darker = rest.slice(1).filter(g => light(g.p) < light(base) - 12)[0];
+  const dark = light(base) < 80;
+  return [base, darker ? darker.p : mix(base, [30, 20, 15], dark ? 0 : 0.25), base,
+    whites.length ? whites[0].p : mix(base, [255, 250, 240], dark ? 0.12 : 0.55), base, dark ? [243, 207, 78] : [43, 35, 32]].map(hex);
+}
+
+async function readPicture(file) {
+  const res = await fetch("/api/pet/photo", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  if (res.ok) {
+    const info = await res.json();
+    return { ...info, img: (await stripFrom("data:image/png;base64," + info.png, info.frames, info.fps)).img };
+  }
+  // No helper (running from source without Xcode tools): let the browser read it, without a cut-out.
+  const url = URL.createObjectURL(file);
+  try {
+    const { img } = await stripFrom(url, 1, 1), k = Math.min(1, 640 / Math.max(img.width, img.height));
+    const canvas = newCanvas(Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { frames: 1, fps: 1, cut: false, img: canvas };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function choosePicture(use) {
+  const input = el("input", { type: "file", accept: "image/*", hidden: "" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0], d = draft;
+    input.remove();
+    if (!file || !d) return;
+    d.busy = true; renderCats();
+    try {
+      const picture = await readPicture(file);
+      if (draft !== d) return;
+      await use(picture, d);
+    } catch { toast(T.catBadPhoto); }
+    d.busy = false;
+    if (draft === d) await redraw().catch(() => { toast(T.failed); renderCats(); });
+  });
+  input.addEventListener("cancel", () => input.remove());
+  document.body.append(input);   // WebKit can drop an input that isn't in the page while its panel is open
+  input.click();
+}
+
+function usePhoto(picture, d) {
+  const w = picture.img.width / picture.frames, h = picture.img.height;
+  if (picture.frames > 1) {   // an animation can't be a face; use its first frame
+    const first = newCanvas(w, h);
+    first.getContext("2d").drawImage(picture.img, 0, 0);
+    picture.img = first;
+  }
+  if (picture.head) {
+    const [x, y, hw, hh] = picture.head;
+    picture.crop = { x: (x + hw / 2) * w, y: (y + hh / 2) * h, side: Math.max(hw * w, hh * h) };
+  } else if (picture.cut) {   // no face found: guess, for the user to correct
+    const box = opaqueBox(picture.img), side = Math.min(box.w, box.h) * 0.6;
+    picture.crop = { x: bulkiest(picture.img, box, side), y: box.y + side / 2, side };
+  } else picture.crop = { x: w / 2, y: h / 2, side: Math.min(w, h) * 0.8 };
+  picture.fullSide = Math.max(w, h);
+  d.photo = picture; d.saved = null;
+  d.colours = coatFrom(picture) || d.colours;
+}
+
+// A picture for one status. An animation plays as it is; a still one gets a small movement that suits the status.
+async function useOwnPicture(st, picture, d) {
+  const size = 128, w = picture.img.width / picture.frames, h = picture.img.height;
+  const still = picture.frames === 1, frames = still ? 6 : picture.frames;
+  const canvas = newCanvas(size * frames, size), c = canvas.getContext("2d");
+  c.imageSmoothingEnabled = Math.max(w, h) > 48;   // keep small pixel art sharp
+  c.imageSmoothingQuality = "high";
+  const box = still ? opaqueBox(picture.img) : { x: 0, y: 0, w, h };
+  const k = size * (still ? 0.86 : 1) / Math.max(box.w, box.h);
+  for (let i = 0; i < frames; i++) {
+    const t = Math.sin(i / frames * Math.PI * 2);
+    const move = !still ? {} : { running: { y: -6 * Math.abs(t), r: 5 * t }, waiting: { r: 7 * t }, unseen: { y: 2 + 2 * t, sy: 1 - 0.05 * (1 + t) }, idle: { sy: 1 + 0.025 * t } }[st];
+    c.save();
+    c.beginPath(); c.rect(i * size, 0, size, size); c.clip();
+    c.translate((i + 0.5) * size, still ? size * 0.96 + (move.y || 0) : (size + box.h * k) / 2);   // from the bottom, so it stands on the ground
+    c.rotate((move.r || 0) * Math.PI / 180); c.scale(1, move.sy || 1);
+    c.drawImage(picture.img, i * (still ? 0 : w) + box.x, box.y, box.w, box.h, -box.w * k / 2, -box.h * k, box.w * k, box.h * k);
+    c.restore();
+  }
+  d.own[st] = await canvasStrip(canvas, frames, still ? { running: 10, waiting: 6, unseen: 6, idle: 2 }[st] : picture.fps);
+}
+
+// Where a cut-out picture has anything in it, so the empty edges don't shrink the cat.
+function opaqueBox(img) {
+  const c = newCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true });
+  c.drawImage(img, 0, 0);
+  const px = c.getImageData(0, 0, img.width, img.height).data;
+  let x0 = img.width, y0 = img.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+    if (px[(y * img.width + x) * 4 + 3] > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  }
+  return x1 < 0 ? { x: 0, y: 0, w: img.width, h: img.height } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+// Middle of the stretch, `side` wide, that is fullest near the top of the cat: a head outweighs a raised tail.
+function bulkiest(img, box, side) {
+  const c = newCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true });
+  c.drawImage(img, 0, 0);
+  const h = Math.max(1, Math.round(side * 0.6)), px = c.getImageData(box.x, box.y, box.w, h).data, width = Math.min(box.w, Math.round(side));
+  const filled = Array.from({ length: box.w }, (_, x) => { let n = 0; for (let y = 0; y < h; y++) n += px[(y * box.w + x) * 4 + 3] > 128; return n; });
+  let sum = filled.slice(0, width).reduce((a, b) => a + b, 0), best = sum, at = 0;
+  for (let x = 1; x + width <= box.w; x++) { sum += filled[x + width - 1] - filled[x - 1]; if (sum > best) { best = sum; at = x; } }
+  return box.x + at + width / 2;
+}
+
+function segment(label, options, value, pick) {
+  return el("div", { class: "seg", role: "group", "aria-label": label }, ...options.map(([key, text]) =>
+    el("button", { type: "button", "aria-pressed": String(key === value), "data-focus": "seg-" + key, onclick: () => pick(key) }, text)));
+}
+
+function renderCats() {
+  const d = draft, focus = document.activeElement?.dataset?.focus;
+  if (!d) return;
+  const mine = d.mode === "custom";
+  const stage = el("div", { class: "stage" }, ...COLUMNS.map(col => el("div", { style: `background:var(--col-${col.cls})` },
+    catView(d.strips[col.key]), el("b", {}, col.title), el("small", {}, T.catActs[col.key]),
+    mine ? el("button", { type: "button", class: "link", "data-focus": "own-" + col.key, "aria-label": `${col.title}: ${d.own[col.key] ? T.catReset : T.catReplace}`,
+      onclick: () => {
+        if (d.own[col.key]) { delete d.own[col.key]; redrawSafely(); }
+        else choosePicture((picture, dd) => useOwnPicture(col.key, picture, dd));
+      } }, d.own[col.key] ? T.catReset : T.catReplace) : null)));
+
+  document.getElementById("cat-body").replaceChildren(
+    el("h3", {}, T.catTitle), el("p", {}, T.catHint), stage,
+    segment(T.catTitle, [["builtin", T.catBuiltin], ["custom", T.catMine]], d.mode, m => { d.mode = m; redrawSafely(); }),
+    mine ? renderMine(d) : el("div", { class: "coats", role: "radiogroup", "aria-label": T.catBuiltin }, ...Object.keys(d.info.coats).map(name =>
+      el("button", { type: "button", role: "radio", "aria-checked": String(name === d.coat), "data-focus": "coat-" + name, onclick: () => { d.coat = name; redrawSafely(); } },
+        catView(d.thumbs[name], { still: true }), T.catCoats[name] || name))),
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "btn", style: "margin-right:auto", onclick: () => saveCat("off") }, T.catOff),
+      el("button", { type: "button", class: "btn", onclick: () => catDialog.close() }, T.cancel),
+      el("button", { type: "button", class: "btn primary", ...(d.busy ? { disabled: "" } : {}), onclick: () => saveCat(d.mode) }, T.save)));
+  if (focus) catDialog.querySelector(`[data-focus="${focus}"]`)?.focus();
+}
+
+function renderMine(d) {
+  const face = d.style === "face" && d.photo;
+  return el("div", { class: "mine" },
+    d.photo ? null : el("p", {}, T.catStart),
+    el("button", { type: "button", class: "btn", "data-focus": "upload", ...(d.busy ? { disabled: "" } : {}), onclick: () => choosePicture(usePhoto) },
+      d.busy ? T.catReading : d.photo ? T.catUploadAgain : T.catUpload),
+    el("p", {}, T.catPrivate),
+    d.photo ? segment(T.catStyle, [["pixel", T.catPixel], ["face", T.catFace]], d.style, s => { d.style = s; redrawSafely(); }) : null,
+    face ? cropper(d) : null,
+    // A cat saved with a photo's face can't be recoloured without the photo; one that was drawn can.
+    d.saved && !d.info.recipe ? null : el("div", { class: "paints", role: "group", "aria-label": T.catColours }, ...T.catParts.map((name, i) => {
+      const input = el("input", { type: "color", "data-focus": "paint-" + i, oninput: e => {
+        // Parts that had the base colour keep following it.
+        const before = d.colours[i], same = i === 0 ? [2, 4].filter(j => d.colours[j] === before) : [];
+        for (const j of [i, ...same]) { d.colours[j] = e.target.value; catDialog.querySelector(`[data-focus="paint-${j}"]`).value = e.target.value; }
+        d.saved = null; repaint(d);
+      } });
+      input.value = d.colours[i];
+      return el("label", {}, input, name);
+    })));
+}
+
+// While a colour is being picked only the preview changes: rebuilding the input would close its picker.
+function repaint(d) {
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(async () => {
+    const turn = ++drawing;
+    try {
+      const strips = Object.fromEntries(await Promise.all(STATUSES.map(async st =>
+        [st, d.own[st] || (d.style === "face" && d.photo ? await faceStrip(st, d) : await drawnStrip(st, d.colours))])));
+      if (turn !== drawing || draft !== d) return;
+      d.strips = strips;
+      showStage(d);
+    } catch { toast(T.failed); }
+  }, 80);
+}
+
+function showStage(d) {
+  catDialog.querySelectorAll(".stage .cat").forEach((node, i) => node.replaceWith(catView(d.strips[STATUSES[i]])));
+}
+
+function cropper(d) {
+  const size = 320, canvas = newCanvas(size, size), c = canvas.getContext("2d"), { crop, img, fullSide } = d.photo;
+  const ring = 0.8;   // the circle's share of the box
+  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", T.catCrop);
+  const paint = () => {
+    const k = size * ring / crop.side;
+    c.clearRect(0, 0, size, size);
+    c.drawImage(img, size / 2 - crop.x * k, size / 2 - crop.y * k, img.width * k, img.height * k);
+    c.fillStyle = "rgba(0,0,0,0.45)";
+    c.beginPath(); c.rect(0, 0, size, size); c.arc(size / 2, size / 2, size * ring / 2, 0, Math.PI * 2, true); c.fill();
+    c.strokeStyle = "#fff"; c.lineWidth = 4; c.beginPath(); c.arc(size / 2, size / 2, size * ring / 2, 0, Math.PI * 2); c.stroke();
+  };
+  const changed = () => { paint(); repaint(d); };
+  canvas.addEventListener("pointerdown", e => canvas.setPointerCapture(e.pointerId));
+  canvas.addEventListener("pointermove", e => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    const k = crop.side / (canvas.clientWidth * ring);
+    crop.x = Math.max(0, Math.min(img.width, crop.x - e.movementX * k));
+    crop.y = Math.max(0, Math.min(img.height, crop.y - e.movementY * k));
+    changed();
+  });
+  const smallest = fullSide * 0.08, largest = fullSide * 1.3;
+  const zoom = el("input", { type: "range", min: "0", max: "100", step: "1", "aria-label": T.catZoom, "data-focus": "zoom",
+    oninput: e => { crop.side = largest * (smallest / largest) ** (e.target.value / 100); changed(); } });
+  zoom.value = 100 * Math.log(crop.side / largest) / Math.log(smallest / largest);
+  paint();
+  return el("div", { class: "crop" }, canvas, el("label", {}, T.catCrop, zoom));
+}
+
+async function saveCat(mode) {
+  const d = draft;
+  if (!d || d.busy) return;
+  const body = { mode, coat: d.coat };
+  try {
+    if (mode === "custom") {
+      clearTimeout(redrawTimer);
+      await redraw();   // the preview may still be a moment behind the colours or the crop
+      const png = strip => {
+        const canvas = newCanvas(strip.img.width, strip.img.height);
+        canvas.getContext("2d").drawImage(strip.img, 0, 0);
+        return canvas.toDataURL("image/png").split(",")[1];
+      };
+      body.custom = Object.fromEntries(STATUSES.map(st => [st, { png: png(d.strips[st]), frames: d.strips[st].frames, fps: d.strips[st].fps }]));
+      const drawn = !Object.keys(d.own).length && (d.saved ? d.info.recipe : d.style === "pixel" || !d.photo);
+      body.recipe = drawn ? d.colours : null;
+    }
+    await postJSON("/api/pet", body);
+    catDialog.close();
+    toast(mode === "off" ? T.catSavedOff : T.catSaved);
+    await refresh();
+  } catch { toast(T.failed); }
+}
+
+catDialog.addEventListener("close", () => { draft = null; clearTimeout(redrawTimer); });
+document.getElementById("cat-btn").addEventListener("click", openCats);
 
 // ---------- keyboard
 
@@ -628,7 +1086,7 @@ function moveSelection(dx, dy) {
 }
 
 document.addEventListener("keydown", e => {
-  if (document.getElementById("peek").open) return;
+  if (document.getElementById("peek").open || catDialog.open) return;
   if (openMenu && e.key === "Escape") { openMenu = null; renderPins(); return; }
   const inSearch = document.activeElement?.id === "search";
   if (inSearch) { if (e.key === "Escape") document.activeElement.blur(); return; }
@@ -648,7 +1106,7 @@ document.addEventListener("keydown", e => {
 
 document.getElementById("search").addEventListener("input", e => { query = e.target.value; render(); });
 narrow.addEventListener("change", render);
-document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("header .seg button").forEach(b => b.addEventListener("click", () => {
   view = b.dataset.view; store.set("hub.view", view); render();
 }));
 

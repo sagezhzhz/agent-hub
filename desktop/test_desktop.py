@@ -3,6 +3,7 @@
 AGENT_HUB_TEST_BACKEND=/path/to/agent-hub-server python3 -m unittest discover -s desktop
 """
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -85,6 +86,32 @@ class DesktopBackendTests(unittest.TestCase):
         process.terminate(); process.wait(timeout=5)
         self.start(demo=False)
         self.assertEqual(json.loads(state_path.read_text()), before)
+
+    def test_cat_is_saved_and_checked(self):
+        process, base, _ = self.start(demo=False)
+        with self.request(base + "/api/pet") as response:
+            pet = json.load(response)
+        self.assertEqual((pet["mode"], pet["coat"]), ("builtin", "orange"))
+        custom = {}
+        for status, drawn in pet["drawn"].items():
+            colours = "-".join(c[1:] for c in pet["coats"]["calico"])
+            with self.request(f"{base}/pet/draw/{status}.png?coat={colours}") as response:
+                custom[status] = {"png": base64.b64encode(response.read()).decode(), "frames": drawn["frames"], "fps": drawn["fps"]}
+        with self.request(base + "/api/pet", {"mode": "custom", "custom": custom}, base) as response:
+            self.assertTrue(json.load(response)["ok"])
+        wrong_size = {**custom, "idle": {**custom["idle"], "frames": 3}}
+        not_png = {**custom, "idle": {**custom["idle"], "png": base64.b64encode(b"<svg>").decode()}}
+        for bad in [{"mode": "x"}, {"mode": "builtin", "coat": "../x"}, {"mode": "custom", "custom": {}},
+                    {"mode": "custom", "custom": wrong_size}, {"mode": "custom", "custom": not_png}]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(base + "/api/pet", bad, base)
+            self.assertEqual(error.exception.code, 400)
+        process.terminate(); process.wait(timeout=5)
+        _, base, _ = self.start(demo=False)
+        with self.request(base + "/pet/running.png") as response:
+            self.assertEqual(base64.b64encode(response.read()).decode(), custom["running"]["png"])
+        with self.request(base + "/api/pet", {"mode": "off"}, base) as response:
+            self.assertEqual(json.load(response)["pet"]["mode"], "off")
 
     def test_busy_port_falls_back_and_shutdown_releases_port(self):
         with socket.socket() as occupied:

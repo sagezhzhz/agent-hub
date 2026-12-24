@@ -1,6 +1,7 @@
 # Per-user state: which conversations you've viewed
 agent_hub_state.json
 agent_hub_state.tmp
+agent_hub_cat/
 
 # Local tooling
 .claude/

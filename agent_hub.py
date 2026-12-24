@@ -4,8 +4,8 @@
 Reads each app's local data read-only, serves a dashboard on 127.0.0.1,
 and jumps back into the right app via its URL scheme when a card is clicked.
 It writes agent_hub_state.json next to this script, which remembers which
-finished conversations you have already looked at, and caches each app's icon
-as a PNG in ~/Library/Caches/agent-hub.
+finished conversations you have already looked at, agent_hub_cat/ with your cat
+if you change it, and caches each app's icon as a PNG in ~/Library/Caches/agent-hub.
 Python 3.8+ standard library only.
 
     python3 agent_hub.py            start and open the browser
@@ -32,7 +32,9 @@ import platform
 import plistlib
 import re
 import sqlite3
+import struct
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -41,6 +43,8 @@ import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import agent_hub_pet
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("AGENT_HUB_PORT", "47321"))
@@ -51,6 +55,7 @@ APP_SUPPORT = HOME / "Library" / "Application Support"
 PAGE = Path(__file__).with_name("agent_hub.html")
 DATA_DIR = Path(os.environ["AGENT_HUB_DATA_DIR"]) if os.environ.get("AGENT_HUB_DATA_DIR") else Path(__file__).parent
 STATE_FILE = DATA_DIR / "agent_hub_state.json"
+PET_DIR = DATA_DIR / "agent_hub_cat"
 ICON_CACHE = HOME / "Library" / "Caches" / "agent-hub"
 ISLAND_SRC = Path(__file__).with_name("agent_hub_island.swift")
 ISLAND_BIN = ICON_CACHE / "agent-hub-island"
@@ -121,6 +126,121 @@ class SeenState:
 
 
 STATE = SeenState(STATE_FILE)
+
+
+# ---------------------------------------------------------------- the cat
+
+class Pet:
+    """Which cat acts out the statuses: a built-in coat, one made from the user's pictures, or none."""
+
+    MODES = ("off", "builtin", "custom")
+
+    def __init__(self, folder):
+        self.folder = folder  # None keeps everything in memory (demo)
+        self.lock = threading.Lock()
+        self.mode, self.coat, self.rev, self.recipe = "builtin", "orange", 0, None
+        self.custom = {}  # status -> {"png": bytes, "frames": n, "fps": n}
+        if folder:
+            self._load()
+
+    def _load(self):
+        try:
+            data = json.loads((self.folder / "pet.json").read_text())
+            custom = {st: self.check_strip((self.folder / f"{st}.png").read_bytes(), v["frames"], v["fps"])
+                      for st, v in (data.get("custom") or {}).items() if st in agent_hub_pet.STATUSES}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return  # nothing saved yet, or damaged: the built-in cat
+        if len(custom) == len(agent_hub_pet.STATUSES):
+            self.custom = custom
+        if data.get("coat") in agent_hub_pet.COATS:
+            self.coat = data["coat"]
+        if data.get("mode") in self.MODES and (data["mode"] != "custom" or self.custom):
+            self.mode = data["mode"]
+        self.rev, self.recipe = data.get("rev") or 0, data.get("recipe")
+
+    @staticmethod
+    def check_strip(png, frames, fps):
+        """A strip is a PNG of `frames` square frames in a row; anything else is a ValueError."""
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 33:
+            raise ValueError("not a PNG")
+        width, height = struct.unpack(">II", png[16:24])
+        if type(frames) is not int or not 1 <= frames <= 24 or not 8 <= height <= 256 or width != height * frames:
+            raise ValueError("bad strip size")
+        if type(fps) not in (int, float) or not 0.5 <= fps <= 20:
+            raise ValueError("bad speed")
+        return {"png": png, "frames": frames, "fps": fps}
+
+    def save(self, body):
+        """Apply {"mode", "coat", "custom", "recipe"} from the page; ValueError if any of it is wrong."""
+        mode, coat, custom, recipe = body.get("mode"), body.get("coat", self.coat), body.get("custom"), body.get("recipe")
+        if mode not in self.MODES or coat not in agent_hub_pet.COATS:
+            raise ValueError("bad cat")
+        if recipe is not None and not agent_hub_pet.is_coat(recipe):
+            raise ValueError("bad colours")
+        strips = None
+        if custom is not None:
+            try:
+                strips = {st: self.check_strip(base64.b64decode(custom[st]["png"], validate=True), custom[st]["frames"], custom[st]["fps"])
+                          for st in agent_hub_pet.STATUSES}
+            except (KeyError, TypeError) as e:
+                raise ValueError("incomplete cat") from e
+        if mode == "custom" and not (strips or self.custom):
+            raise ValueError("no custom cat yet")
+        with self.lock:
+            if strips:
+                self.custom, self.recipe = strips, recipe
+            self.mode, self.coat, self.rev = mode, coat, now_ms()
+            if self.folder:
+                self._write(strips)
+
+    def _write(self, strips):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        files = {f"{st}.png": s["png"] for st, s in (strips or {}).items()}
+        files["pet.json"] = json.dumps({
+            "mode": self.mode, "coat": self.coat, "rev": self.rev, "recipe": self.recipe,
+            "custom": {st: {"frames": s["frames"], "fps": s["fps"]} for st, s in self.custom.items()}}).encode()
+        for name, content in files.items():
+            tmp = self.folder / (name + ".tmp")
+            tmp.write_bytes(content)
+            tmp.replace(self.folder / name)
+
+    def strip(self, status):
+        if self.mode == "custom":
+            return self.custom[status]["png"]
+        return agent_hub_pet.strip(status, agent_hub_pet.COATS[self.coat])
+
+    def meta(self):
+        """What the page and the island need to play the current cat; rev changes whenever the cat does."""
+        source = self.custom if self.mode == "custom" else agent_hub_pet.meta()
+        return {"mode": self.mode, "rev": self.rev,
+                "states": {st: {"frames": source[st]["frames"], "fps": source[st]["fps"]} for st in agent_hub_pet.STATUSES}}
+
+    def editor(self):
+        """Everything the cat dialog needs."""
+        return {**self.meta(), "coat": self.coat, "coats": agent_hub_pet.COATS, "drawn": agent_hub_pet.meta(), "recipe": self.recipe,
+                "custom": {st: {"png": base64.b64encode(s["png"]).decode(), "frames": s["frames"], "fps": s["fps"]}
+                           for st, s in self.custom.items()} or None}
+
+
+PET = Pet(None if DEMO else PET_DIR)
+
+
+def read_photo(data):
+    """Decode a picture with the island helper: its frames as one PNG, cut out from the background when
+    macOS can (14+), and where the cat's head is. Nothing leaves the Mac. None if it can't be read."""
+    binary = island_binary()
+    if not binary:
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        source, out = Path(folder) / "in", Path(folder) / "out.png"
+        source.write_bytes(data)
+        try:
+            done = subprocess.run([str(binary), "--read-photo", str(source), str(out)], capture_output=True, timeout=60)
+            if done.returncode != 0:
+                return None
+            return {**json.loads(done.stdout), "png": base64.b64encode(out.read_bytes()).decode()}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
 
 
 def finish(status, updated_at, seen_after, app, sid):
@@ -1227,7 +1347,7 @@ def pinned_meta():
 def collect(lang="zh"):
     if DEMO:
         return {"sessions": demo_sessions(lang), "errors": {}, "apps": apps_meta(), "generatedAt": now_ms(), "demo": True,
-                "pinned": pinned_meta(), "enterApps": enter_apps()}
+                "pinned": pinned_meta(), "enterApps": enter_apps(), "pet": PET.meta()}
     sessions, errors = [], {}
     for key, spec in APPS.items():
         try:
@@ -1239,10 +1359,13 @@ def collect(lang="zh"):
         except Exception as e:  # one broken source shouldn't blank the page
             errors[key] = f"{type(e).__name__}: {e}"
     return {"sessions": sessions, "errors": errors, "apps": apps_meta(), "generatedAt": now_ms(),
-            "pinned": pinned_meta(), "enterApps": enter_apps()}
+            "pinned": pinned_meta(), "enterApps": enter_apps(), "pet": PET.meta()}
 
 
 ICON_PATH = re.compile(r"/icon/([a-z]+)\.png")
+PET_PATH = re.compile(r"/pet/(draw/)?([a-z]+)\.png")
+MAX_JSON = 32 * 1024 * 1024
+MAX_PHOTO = 60 * 1024 * 1024
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1261,6 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         icon = ICON_PATH.fullmatch(path)
+        pet = PET_PATH.fullmatch(path)
         if path in ("/", "/index.html"):
             self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif icon and icon.group(1) in APPS:
@@ -1269,26 +1393,56 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/sessions":
             # The page passes its UI language; only demo data is localized server-side.
             self.send(200, collect("en" if "lang=en" in self.path else "zh"))
+        elif path == "/api/pet":
+            self.send(200, PET.editor())
+        elif pet and pet.group(2) in agent_hub_pet.STATUSES:
+            self.pet_strip(pet.group(2), draw=bool(pet.group(1)))
         elif path == "/api/ping":
             self.send(200, {"app": "agent-hub", "demo": DEMO, "desktop": DESKTOP})
         else:
             self.send(404, {"error": "not found"})
 
+    def pet_strip(self, status, draw):
+        """The current cat's strip, or (/pet/draw/) one drawn in the six colours given as ?coat=rrggbb-rrggbb-…"""
+        if not draw:
+            return self.send(200, PET.strip(status), "image/png")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        coat = ["#" + c for c in query.get("coat", [""])[0].split("-")]
+        if not agent_hub_pet.is_coat(coat):
+            return self.send(400, {"error": "bad colours"})
+        self.send(200, agent_hub_pet.strip(status, coat, query.get("part", ["all"])[0]), "image/png")
+
     def do_POST(self):
-        if self.path not in ("/api/open", "/api/seen", "/api/pin", "/api/enter"):
+        if self.path not in ("/api/open", "/api/seen", "/api/pin", "/api/enter", "/api/pet", "/api/pet/photo"):
             return self.send(404, {"error": "not found"})
         # Only accept same-origin requests so other web pages can't drive this.
         origin = self.headers.get("Origin", "")
         if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
             return self.send(403, {"error": "bad origin"})
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if not 0 <= length <= (MAX_PHOTO if self.path == "/api/pet/photo" else MAX_JSON):
+            self.close_connection = True
+            return self.send(413, {"error": "too large"})
+        if self.path == "/api/pet/photo":
+            photo = read_photo(self.rfile.read(length))
+            return self.send(200, photo) if photo else self.send(422, {"error": "can't read this picture"})
+        try:
+            body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise TypeError
         except (ValueError, TypeError):
             return self.send(400, {"error": "bad request"})
         if self.path in ("/api/pin", "/api/enter"):
             return self.project_action(body)
+        if self.path == "/api/pet":
+            try:
+                PET.save(body)
+            except (ValueError, OSError) as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, {"ok": True, "pet": PET.meta()})
         if DEMO:  # nothing to open or remember for made-up conversations
             return self.send(200, {"ok": True, "demo": True})
         try:
