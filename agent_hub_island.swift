@@ -250,6 +250,8 @@ final class Hub: ObservableObject {
     @Published var hovering = false {
         didSet { if !hovering { focus = nil } }
     }
+    @Published var opening: String?    // what was just clicked: a session's key or a project's folder
+    var dismissed = false              // folded after a click; stays so until the pointer leaves
     @Published var geo = Geo()
     @Published var pins: [Pin] = []
     @Published var focus: String?      // projectKey of the pinned project hovered on the left; nil = all
@@ -381,22 +383,34 @@ final class Hub: ObservableObject {
     }
 
     func open(_ s: Session) {
-        var req = URLRequest(url: URL(string: "\(base)/api/open")!)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["app": s.app, "id": s.id])
-        URLSession.shared.dataTask(with: req) { _, _, _ in
-            DispatchQueue.main.async { self.poll() }
-        }.resume()
-        withAnimation(spring) { banner = nil }
+        send("/api/open", ["app": s.app, "id": s.id], clicked: s.key)
     }
 
     func enter(_ pin: Pin) {
-        var req = URLRequest(url: URL(string: "\(base)/api/enter")!)
+        send("/api/enter", ["folder": pin.folder], clicked: pin.folder)
+    }
+
+    /// Ask the hub to open something. The clicked row shows a spinner until the hub answers, then the island
+    /// folds: the app itself can take seconds to switch, and an island that just sat there looked stuck.
+    private func send(_ path: String, _ body: [String: String], clicked: String) {
+        guard opening == nil else { return }
+        opening = clicked
+        var req = URLRequest(url: URL(string: base + path)!, timeoutInterval: 10)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["folder": pin.folder])
-        URLSession.shared.dataTask(with: req).resume()
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            DispatchQueue.main.async {
+                self.opening = nil
+                if (resp as? HTTPURLResponse)?.statusCode == 200 {
+                    self.dismissed = true
+                    withAnimation(spring) { self.banner = nil; self.hovering = false }
+                } else {
+                    NSSound.beep()
+                }
+                self.poll()
+            }
+        }.resume()
     }
 
     func openBoard() {
@@ -513,6 +527,16 @@ func statusColor(_ s: String) -> Color {
     s == "waiting" ? waitColor : s == "unseen" ? unseenColor : runColor
 }
 
+/// A whole row as a button. Unlike a tap gesture, it still counts when the pointer slides a little during the click.
+struct RowButton: ButtonStyle {
+    var fill: Double
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(configuration.isPressed ? 0.24 : fill)))
+            .contentShape(Rectangle())
+    }
+}
+
 struct Row: View {
     let s: Session
     @ObservedObject var hub: Hub
@@ -527,6 +551,12 @@ struct Row: View {
     }
 
     var body: some View {
+        Button { hub.open(s) } label: { label }
+            .buttonStyle(RowButton(fill: hover ? 0.12 : 0))
+            .onHover { hover = $0 }
+    }
+
+    var label: some View {
         HStack(spacing: 10) {
             AppIcon(app: s.app, hub: hub, size: big ? 30 : 22)
             VStack(alignment: .leading, spacing: 2) {
@@ -537,14 +567,11 @@ struct Row: View {
             }
             Spacer(minLength: 6)
             if let cat = hub.cats[s.status] { Cat(frames: cat, size: big ? 36 : 24) }
-            Text(statusText(s.status)).font(.system(size: 11, weight: .medium)).foregroundColor(statusColor(s.status))
+            if hub.opening == s.key { Spinner() }
+            else { Text(statusText(s.status)).font(.system(size: 11, weight: .medium)).foregroundColor(statusColor(s.status)) }
         }
         .padding(.horizontal, 10)
         .frame(height: big ? 56 : rowH)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(hover ? 0.12 : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture { hub.open(s) }
     }
 }
 
@@ -556,8 +583,18 @@ struct PinRow: View {
     var selected: Bool { hub.focus == pin?.projectKey }
 
     var body: some View {
+        Button { if let pin = pin { hub.enter(pin) } } label: { label }
+            .buttonStyle(RowButton(fill: selected ? 0.14 : hover ? 0.08 : 0))
+            .onHover { inside in
+                hover = inside
+                if inside { withAnimation(.easeOut(duration: 0.15)) { hub.focus = pin?.projectKey } }
+            }
+            .help(pin.map { L("进入 \($0.name)", "Open \($0.name)") } ?? "")
+    }
+
+    var label: some View {
         let n = pin.map { hub.count($0) } ?? hub.total
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             if let pin = pin {
                 AppIcon(app: pin.app, hub: hub, size: 18)
                 Text(pin.name).font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
@@ -566,7 +603,9 @@ struct PinRow: View {
                 Text(L("全部", "All")).font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.85))
             }
             Spacer(minLength: 4)
-            if n > 0 {
+            if let pin = pin, hub.opening == pin.folder {
+                Spinner()
+            } else if n > 0 {
                 HStack(spacing: 4) {
                     if let pin = pin, hub.waits(pin) { Circle().fill(waitColor).frame(width: 6, height: 6) }
                     Text("\(n)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundColor(.white.opacity(0.6))
@@ -575,14 +614,6 @@ struct PinRow: View {
         }
         .padding(.horizontal, 10)
         .frame(height: rowH)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(selected ? 0.14 : hover ? 0.08 : 0)))
-        .contentShape(Rectangle())
-        .onHover { inside in
-            hover = inside
-            if inside { withAnimation(.easeOut(duration: 0.15)) { hub.focus = pin?.projectKey } }
-        }
-        .onTapGesture { if let pin = pin { hub.enter(pin) } }
-        .help(pin.map { L("进入 \($0.name)", "Open \($0.name)") } ?? "")
     }
 }
 
@@ -632,10 +663,12 @@ struct IslandView: View {
             Text(more > 0 ? counts + L("（另有 \(more) 个）", " (+\(more) more)") : counts)
                 .font(.system(size: 11)).foregroundColor(.white.opacity(0.45)).lineLimit(1)
             Spacer()
-            Text(L("打开 Agent Hub", "Open Agent Hub"))
-                .font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.8))
-                .contentShape(Rectangle())
-                .onTapGesture { hub.openBoard() }
+            Button { hub.openBoard() } label: {
+                Text(L("打开 Agent Hub", "Open Agent Hub"))
+                    .font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.8))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .frame(height: 30)
@@ -753,9 +786,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let s = hub.size
         let rect = NSRect(x: centerX - s.width / 2, y: top - s.height, width: s.width, height: s.height + 1)
         let inside = hub.mode != .hidden && rect.contains(NSEvent.mouseLocation)
-        panel.ignoresMouseEvents = !inside
-        if inside != hub.hovering {
-            withAnimation(spring) { hub.hovering = inside }
+        if !inside { hub.dismissed = false }
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        let open = inside && !hub.dismissed
+        if open != hub.hovering {
+            withAnimation(spring) { hub.hovering = open }
         }
     }
 }

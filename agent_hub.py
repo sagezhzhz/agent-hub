@@ -437,6 +437,37 @@ def tail_lines(path, size=512 * 1024):
     return lines[1:] if end > size else lines  # the first line may be cut
 
 
+_file_cache = {}  # (reader, path) -> (file stamp, what the reader returned)
+
+
+def cached_read(reader, path):
+    """reader(path), run again only once the file has changed. Raises OSError if the file is gone."""
+    st = os.stat(path)
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    hit = _file_cache.get((reader, path))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    value = reader(path)
+    _file_cache[(reader, path)] = (stamp, value)
+    return value
+
+
+CLAUDE_FIELDS = ("sessionId", "isArchived", "latestUserFrameAt", "lastTurnEdgeAt", "postTurnSummary", "lastActivityAt",
+                 "cliSessionId", "lastFocusedAt", "interruptedAwaitingPerson", "title", "cwd")
+
+
+def read_claude_session(path):
+    """The fields used here from one session file (they run to megabytes), or {} if it can't be read."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except ValueError:
+        return {}
+    return {k: d[k] for k in CLAUDE_FIELDS if k in d} if isinstance(d, dict) else {}
+
+
+_claude_transcripts = {}  # CLI session id -> its transcript's path
+
+
 def claude_turn_open(cli_session_id):
     """Whether the session's own transcript ends mid-turn: True / False, or None if there's no transcript.
 
@@ -446,10 +477,20 @@ def claude_turn_open(cli_session_id):
     """
     if not cli_session_id:
         return None
-    hits = list(CLAUDE_PROJECTS.glob(f"*/{cli_session_id}.jsonl"))
-    if not hits:
+    path = _claude_transcripts.get(cli_session_id)
+    if not path or not os.path.exists(path):
+        path = next((str(p) for p in CLAUDE_PROJECTS.glob(f"*/{cli_session_id}.jsonl")), None)
+        if not path:
+            return None
+        _claude_transcripts[cli_session_id] = path
+    try:
+        return cached_read(read_turn_open, path)
+    except OSError:
         return None
-    for raw in reversed(tail_lines(hits[0])):
+
+
+def read_turn_open(path):
+    for raw in reversed(tail_lines(path)):
         try:
             e = json.loads(raw)
         except ValueError:
@@ -490,10 +531,10 @@ def claude_sessions():
     out = []
     for path in glob.glob(str(CLAUDE_SESSIONS / "*" / "*" / "local_*.json")):
         try:
-            d = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
+            d = cached_read(read_claude_session, path)
+        except OSError:
             continue
-        sid = d.get("sessionId") if isinstance(d, dict) else None
+        sid = d.get("sessionId")
         if not sid or d.get("isArchived"):
             continue
         waiting_dir = Path(path).parent / "waiting-input"
