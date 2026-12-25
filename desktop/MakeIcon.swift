@@ -1,5 +1,33 @@
 import AppKit
 
+// The status cat sitting, and its head alone for the sizes where the whole cat would blur.
+// Both are drawn by agent_hub_pet.py, in its white coat.
+let cat = [
+    "......##...##..",
+    ".....#xb###bx#.",
+    ".....#x1bbb1x#.",
+    ".....#b1b1b2b#.",
+    ".....#bbobobb#.",
+    ".....#bbobobb#.",
+    ".....#b1www1b#.",
+    "......#DDDDD#..",
+    ".....#b1www1b#.",
+    ".#...#b1www12b#",
+    "#1#.#b1bwwwb22#",
+    "#b###bbbwwwbbb#",
+    ".#b1bbxxxDxxxb#",
+    "..############."]
+let face = [
+    ".##...##.",
+    "#xb###bx#",
+    "#x1bbb1x#",
+    "#b1b1b2b#",
+    "#bbobobb#",
+    "#bbobobb#",
+    "#b1www1b#",
+    ".#######."]
+let coat: [Character: Int] = ["#": 0x231d28, "1": 0xfbf9f5, "2": 0xfbf9f5, "D": 0x79757a, "b": 0xfbf9f5, "o": 0x3f78b5, "w": 0xffffff, "x": 0xfbf9f5]
+
 let destination = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
@@ -13,23 +41,19 @@ for size in [16, 32, 128, 256, 512] {
         NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: CGFloat(pixels) / 1024, y: CGFloat(pixels) / 1024)
         let tile = NSBezierPath(roundedRect: NSRect(x: 52, y: 52, width: 920, height: 920), xRadius: 210, yRadius: 210)
-        NSColor(red: 0.065, green: 0.12, blue: 0.12, alpha: 1).setFill(); tile.fill()
-        let points = [NSPoint(x: 300, y: 724), NSPoint(x: 724, y: 724),
-                      NSPoint(x: 300, y: 300), NSPoint(x: 724, y: 300)]
-        let link = NSBezierPath(); link.lineWidth = 32; link.lineCapStyle = .round
-        for point in points { link.move(to: NSPoint(x: 512, y: 512)); link.line(to: point) }
-        NSColor(red: 0.33, green: 0.49, blue: 0.45, alpha: 1).setStroke(); link.stroke()
-        for (index, point) in points.enumerated() {
-            let colors = [NSColor(red: 0.45, green: 0.85, blue: 0.68, alpha: 1),
-                          NSColor(red: 0.97, green: 0.74, blue: 0.43, alpha: 1),
-                          NSColor(red: 0.42, green: 0.64, blue: 0.95, alpha: 1),
-                          NSColor(red: 0.75, green: 0.64, blue: 0.91, alpha: 1)]
-            colors[index].setFill()
-            NSBezierPath(roundedRect: NSRect(x: point.x - 83, y: point.y - 83, width: 166, height: 166),
-                         xRadius: 49, yRadius: 49).fill()
+        NSColor(red: 0.61, green: 0.78, blue: 0.93, alpha: 1).setFill(); tile.fill()
+        // Every cell is a whole number of pixels, so the drawing stays sharp.
+        let art = size <= 32 ? face : cat
+        let cell = max(1, pixels * (size <= 32 ? 80 : 52) / 1024), unit = 1024 / CGFloat(pixels)
+        let left = (pixels - art[0].count * cell) / 2, top = (pixels + art.count * cell) / 2
+        for (row, line) in art.enumerated() {
+            for (column, letter) in line.enumerated() {
+                guard let hex = coat[letter] else { continue }
+                NSColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1).setFill()
+                NSRect(x: CGFloat(left + column * cell) * unit, y: CGFloat(top - (row + 1) * cell) * unit,
+                       width: CGFloat(cell) * unit, height: CGFloat(cell) * unit).fill()
+            }
         }
-        NSColor(red: 0.95, green: 0.96, blue: 0.89, alpha: 1).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 404, y: 404, width: 216, height: 216), xRadius: 66, yRadius: 66).fill()
         NSGraphicsContext.restoreGraphicsState()
         let suffix = scale == 2 ? "@2x" : ""
         try bitmap.representation(using: .png, properties: [:])!
