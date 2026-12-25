@@ -133,18 +133,37 @@ func cutOut(_ image: CGImage, animal: CGRect?) -> CGImage? {
     return CIContext().createCGImage(ci, from: ci.extent)
 }
 
-/// Square around the head in 0…1 image widths/heights from the top left, from ear, eye and nose positions.
-func headBox(_ image: CGImage) -> [Double]? {
+/// The head, in 0…1 image widths/heights from the top left: a square around it, and where its ears, eyes and nose are.
+func findHead(_ image: CGImage) -> (box: [Double], points: [String: [Double]])? {
     let w = Double(image.width), h = Double(image.height)
     guard #available(macOS 14.0, *) else { return nil }
     let request = VNDetectAnimalBodyPoseRequest()
     try? VNImageRequestHandler(cgImage: image).perform([request])
-    guard let points = try? request.results?.first?.recognizedPoints(.head).values.filter({ $0.confidence > 0.3 }),
-          points.count >= 3 else { return nil }
+    guard let joints = try? request.results?.first?.recognizedPoints(.head).filter({ $0.value.confidence > 0.3 }),
+          joints.count >= 3 else { return nil }
+    let points = Array(joints.values)
+    let names: [VNAnimalBodyPoseObservation.JointName: String] = [
+        .leftEarTop: "earTopL", .leftEarBottom: "earBottomL", .rightEarTop: "earTopR", .rightEarBottom: "earBottomR",
+        .leftEye: "eyeL", .rightEye: "eyeR", .nose: "nose"]
+    var places: [String: [Double]] = [:]
+    for (joint, point) in joints { if let name = names[joint] { places[name] = [Double(point.location.x), 1 - Double(point.location.y)] } }
     let xs = points.map { Double($0.location.x) * w }, ys = points.map { (1 - Double($0.location.y)) * h }
     let midX = (xs.min()! + xs.max()!) / 2, midY = (ys.min()! + ys.max()!) / 2
     let side = max(xs.max()! - xs.min()!, ys.max()! - ys.min()!) * 1.45
-    return [(midX - side / 2) / w, (midY - side * 0.46) / h, side / w, side / h]
+    return ([(midX - side / 2) / w, (midY - side * 0.46) / h, side / w, side / h], places)
+}
+
+/// The colour of the brightest things in the photo (but not its few glints), as a guess at what white looks like in this light.
+func sceneLight(_ image: CGImage) -> [Int]? {
+    let n = 64
+    var pixels = [UInt8](repeating: 0, count: n * n * 4)
+    guard let context = CGContext(data: &pixels, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+    let sorted = stride(from: 0, to: pixels.count, by: 4).map { (Int(pixels[$0]), Int(pixels[$0 + 1]), Int(pixels[$0 + 2])) }
+        .sorted { $0.0 * 3 + $0.1 * 6 + $0.2 < $1.0 * 3 + $1.1 * 6 + $1.2 }
+    let bright = sorted[(sorted.count * 93 / 100)..<(sorted.count * 99 / 100)]
+    return [bright.reduce(0) { $0 + $1.0 }, bright.reduce(0) { $0 + $1.1 }, bright.reduce(0) { $0 + $1.2 }].map { $0 / bright.count }
 }
 
 func readPhoto(_ path: String, to out: String) -> Int32 {
@@ -152,12 +171,13 @@ func readPhoto(_ path: String, to out: String) -> Int32 {
     if frames.count > 1 { (frames, _) = loadFrames(path, side: 192) }
     guard let first = frames.first else { return 1 }
     var cut = hasTransparency(first)
-    var head: [Double]?
+    var head: (box: [Double], points: [String: [Double]])?
+    let light = cut || frames.count > 1 ? nil : sceneLight(first)
     if frames.count == 1 {
         let request = VNRecognizeAnimalsRequest()
         try? VNImageRequestHandler(cgImage: first).perform([request])
         let animal = request.results?.max { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }?.boundingBox
-        head = headBox(first)
+        head = findHead(first)
         if !cut, let lifted = cutOut(first, animal: animal) { frames = [lifted]; cut = true }
     }
     let w = first.width, h = first.height
@@ -169,7 +189,8 @@ func readPhoto(_ path: String, to out: String) -> Int32 {
     CGImageDestinationAddImage(file, sheet, nil)
     guard CGImageDestinationFinalize(file) else { return 1 }
     var info: [String: Any] = ["frames": frames.count, "fps": fps, "cut": cut]
-    if let head = head { info["head"] = head }
+    if let head = head { info["head"] = head.box; info["points"] = head.points }
+    if let light = light { info["light"] = light }
     guard let json = try? JSONSerialization.data(withJSONObject: info) else { return 1 }
     FileHandle.standardOutput.write(json)
     return 0

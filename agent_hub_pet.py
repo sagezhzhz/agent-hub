@@ -18,19 +18,19 @@ SIZE = 24  # frame width and height in pixels
 STATUSES = ("waiting", "unseen", "running", "idle")
 
 # Parts of the coat a cat can colour, in the order the page sends them.
-PARTS = ("base", "marks", "patch", "belly", "points", "eyes")
+PARTS = ("base", "marks", "patch", "belly", "points", "eyes", "paws")
 COATS = {
-    #            base       marks      patch      belly      points     eyes
-    "orange":  ("#f7ae5c", "#c9713a", "#f7ae5c", "#ffc57f", "#de8a48", "#1a0f18"),
-    "tabby":   ("#a9a39a", "#6d675f", "#a9a39a", "#f1ede6", "#a9a39a", "#23211f"),
-    "black":   ("#3d3c45", "#3d3c45", "#3d3c45", "#4a4954", "#3d3c45", "#f3cf4e"),
-    "tuxedo":  ("#3d3c45", "#3d3c45", "#3d3c45", "#ffffff", "#3d3c45", "#f3cf4e"),
-    "white":   ("#fbf9f5", "#fbf9f5", "#fbf9f5", "#ffffff", "#fbf9f5", "#3f78b5"),
-    "calico":  ("#fdf8ef", "#ee9a4d", "#4a4346", "#ffffff", "#ee9a4d", "#2b2320"),
-    "siamese": ("#efe2cd", "#efe2cd", "#efe2cd", "#f8f0e2", "#6d5246", "#3a86c8"),
+    #            base       marks      patch      belly      points     eyes       paws
+    "orange":  ("#f7ae5c", "#c9713a", "#f7ae5c", "#ffc57f", "#de8a48", "#1a0f18", "#de8a48"),
+    "tabby":   ("#a9a39a", "#6d675f", "#a9a39a", "#f1ede6", "#a9a39a", "#23211f", "#a9a39a"),
+    "black":   ("#3d3c45", "#3d3c45", "#3d3c45", "#4a4954", "#3d3c45", "#f3cf4e", "#3d3c45"),
+    "tuxedo":  ("#3d3c45", "#3d3c45", "#3d3c45", "#ffffff", "#3d3c45", "#f3cf4e", "#3d3c45"),
+    "white":   ("#fbf9f5", "#fbf9f5", "#fbf9f5", "#ffffff", "#fbf9f5", "#3f78b5", "#fbf9f5"),
+    "calico":  ("#fdf8ef", "#ee9a4d", "#4a4346", "#ffffff", "#ee9a4d", "#2b2320", "#ee9a4d"),
+    "siamese": ("#efe2cd", "#efe2cd", "#efe2cd", "#f8f0e2", "#6d5246", "#3a86c8", "#6d5246"),
 }
 
-LETTERS = {"b": "base", "1": "marks", "2": "patch", "w": "belly", "x": "points", "o": "eyes"}
+LETTERS = {"b": "base", "1": "marks", "2": "patch", "w": "belly", "x": "points", "o": "eyes", "p": "paws"}
 FIXED = {
     "k": "#1a0f18", "t": "#f85e5e", "T": "#d94030",            # open mouth, tongue
     "r": "#e2574c", "R": "#b93f39", "q": "#f58a7c", "F": "#c98a50",  # bowl, food
@@ -141,7 +141,7 @@ GALLOP = [
 
 def side_cat(x, y, hind, front, tail, mood=None, over=(), behind=(), nod=0):
     """The cat from the side. hind and front are (near leg, far leg)."""
-    def leg(points, skin="b", end="x"):
+    def leg(points, skin="b", end="p"):
         return limb([(x + px, y + py) for px, py in points], 1, skin, end, 2)
     far = layer(leg(hind[1], "d", "d"), leg(front[1], "d", "d"))
     near = layer(tail_of(*[(x + px, y + py) for px, py in tail]), leg(hind[0]), leg(front[0]), art(SIDE, x, y))
@@ -189,7 +189,7 @@ SIT = """
 .b1www12b
 b1bwwwb22
 bbbwwwbbb
-bxxxDxxxb
+bpppDpppb
 """
 
 
@@ -232,7 +232,7 @@ CROUCH = """
 bb1b1b1b22b
 bbbbbbbb2bb
 bbbbbbbbbbb
-.xxxddddxx.
+.pppddddpp.
 """
 BOWL = """
 .FFFFFF.
@@ -245,7 +245,7 @@ STRETCH = """
 ..bbbb1b1bbb
 bbbbbbbb1bbb
 bbbbb..ddbbb
-xxxx....dbxx
+pppp....dbpp
 """
 
 
@@ -262,7 +262,7 @@ def eating():
     for i in range(14):        # washing: lick the paw, rub the ear
         rub = i % 7 >= 4
         paw = (14, 11 + i % 2) if rub else (12, 15 + (i % 2))
-        arm = layer(limb([(15, 18), (15, 15), paw] if rub else [(15, 18), paw], 0, thick=2), art("xx\nxx", *paw))
+        arm = layer(limb([(15, 18), (15, 15), paw] if rub else [(15, 18), paw], 0, thick=2), art("pp\npp", *paw))
         out.append(scene(sit(i // 4 % 2), (8 - rub, 10 + (i % 2 and not rub)), BLINK if rub else LICK, [arm]))
     for i in range(12):        # front paws out, rump in the air, a wide yawn
         deep = 2 <= i < 10
@@ -297,7 +297,7 @@ LIE = """
 ...bb1b1bb...
 .bbb1b1b12bb.
 bbbb1b1b222bb
-xxxbbbbbb2bbb
+pppbbbbbb2bbb
 """
 
 
@@ -342,6 +342,11 @@ def rgb(hex_colour):
     return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
 
 
+def upgrade(coat):
+    """A coat saved before paws had their own colour: they shared the ears'."""
+    return [*coat, coat[4]] if isinstance(coat, list) and len(coat) == 6 else coat
+
+
 def is_coat(value):
     return (isinstance(value, (list, tuple)) and len(value) == len(PARTS)
             and all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in value))
@@ -352,7 +357,7 @@ def mix(a, b, t):
 
 
 def palette(coat):
-    """Character -> RGB for a coat (six hex colours, in PARTS order)."""
+    """Character -> RGB for a coat (hex colours, in PARTS order)."""
     named = {part: rgb(c) for part, c in zip(PARTS, coat)}
     colours = {k: rgb(v) for k, v in FIXED.items()}
     colours.update({letter: named[part] for letter, part in LETTERS.items()})
@@ -381,7 +386,7 @@ def png(width, height, pixels):
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
 
 
-SOFT = set("b12wxdD")  # fur
+SOFT = set("b12wxpdD")  # fur
 
 
 def strip(status, coat):

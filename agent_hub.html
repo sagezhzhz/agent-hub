@@ -142,6 +142,7 @@
   .coats button[aria-checked="true"] { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
   .coats .cat { --s: 48px; }
   .mine { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+  .kinds { display: flex; flex-direction: column; gap: 6px; }
   .paints { display: flex; flex-wrap: wrap; gap: 8px 14px; }
   .paints label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
   .paints input { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
@@ -239,7 +240,8 @@ const STRINGS = {
     catCoats: { orange: "橘猫", tabby: "狸花", black: "黑猫", tuxedo: "奶牛", white: "白猫", calico: "三花", siamese: "暹罗" },
     catUpload: "上传小猫照片", catUploadAgain: "换一张照片", catReading: "正在处理照片…", catPrivate: "照片只在这台 Mac 上处理，不会上传到网络。",
     catStart: "上传一张露出正脸的照片，会按它的毛色画出一只像素小猫。",
-    catColours: "毛色", catParts: ["底色", "花纹", "斑块", "肚子和嘴", "耳朵和爪子", "眼睛"],
+    catColours: "毛色", catParts: ["底色", "花纹", "斑块", "肚子和嘴", "耳朵", "眼睛", "爪子"],
+    catKind: "认错了？换一种花色", catKinds: { tabby: "虎斑", solid: "纯色", calico: "三花", points: "重点色", white: "白猫" },
     catReplace: "换成图片", catReset: "恢复", catBadPhoto: "读不了这张图片，换一张试试", catSaved: "已换上新的小猫", catSavedOff: "已关闭小猫", save: "保存", cancel: "取消",
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
   },
@@ -268,7 +270,8 @@ const STRINGS = {
     catCoats: { orange: "Orange", tabby: "Tabby", black: "Black", tuxedo: "Tuxedo", white: "White", calico: "Calico", siamese: "Siamese" },
     catUpload: "Choose a photo of your cat", catUploadAgain: "Choose another photo", catReading: "Working on the photo…", catPrivate: "Photos are processed on this Mac and never uploaded.",
     catStart: "Pick a photo that shows your cat's face. You get a pixel cat in its colours.",
-    catColours: "Coat", catParts: ["Base", "Markings", "Patches", "Belly and muzzle", "Ears and paws", "Eyes"],
+    catColours: "Coat", catParts: ["Base", "Markings", "Patches", "Belly and muzzle", "Ears", "Eyes", "Paws"],
+    catKind: "Not quite? Pick another coat", catKinds: { tabby: "Tabby", solid: "Solid", calico: "Calico", points: "Colourpoint", white: "White" },
     catReplace: "Use a picture", catReset: "Reset", catBadPhoto: "Couldn't read that picture. Try another one", catSaved: "Your new cat is in", catSavedOff: "Cat turned off", save: "Save", cancel: "Cancel",
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
   },
@@ -721,7 +724,7 @@ async function openCats() {
   try {
     const info = await (await fetch("/api/pet", { cache: "no-store" })).json();
     draft = { info, mode: info.mode === "off" ? "builtin" : info.mode, coat: info.coat, colours: info.recipe || [...info.coats[info.coat]],
-      photo: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
+      photo: null, found: null, kind: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
     if (info.custom) {
       draft.saved = Object.fromEntries(await Promise.all(STATUSES.map(async st => {
         const s = info.custom[st];
@@ -752,45 +755,154 @@ const redrawSafely = () => redraw().catch(() => toast(T.failed));
 let redrawTimer;
 function redrawSoon() { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { if (draft) redrawSafely(); }, 120); }
 
-// The six coat colours, from the photo: its main colours, sorted into base, markings and white parts.
-function coatFrom(photo) {
-  const n = 72, small = newCanvas(n, n), c = small.getContext("2d", { willReadFrequently: true });
-  if (!photo.cut) {   // the background is still there: only trust a circle around the face, or the middle
-    const { x, y, side } = photo.circle, k = n / side;
-    c.beginPath(); c.arc(n / 2, n / 2, n / 2, 0, Math.PI * 2); c.clip();
-    c.drawImage(photo.img, n / 2 - x * k, n / 2 - y * k, photo.img.width * k, photo.img.height * k);
-  } else c.drawImage(photo.img, 0, 0, n, n);
-  const px = c.getImageData(0, 0, n, n).data, points = [];
-  for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 220) points.push([px[i], px[i + 1], px[i + 2]]);
-  if (points.length < 20) return null;
-  const light = p => p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114;
-  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  // Averages come out greyer than the fur looks, so the saturation goes up a little.
-  const hex = p => "#" + p.map(v => light(p) + (v - light(p)) * 1.25).map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
-  points.sort((a, b) => light(a) - light(b));
-  let groups = [0.1, 0.35, 0.6, 0.9].map(q => ({ p: points[Math.floor(q * (points.length - 1))], n: 0 }));
-  for (let round = 0; round < 12; round++) {
-    const sums = groups.map(() => [0, 0, 0, 0]);
-    for (const p of points) {
-      let best = 0, d = Infinity;
-      groups.forEach((g, i) => { const e = (g.p[0] - p[0]) ** 2 + (g.p[1] - p[1]) ** 2 + (g.p[2] - p[2]) ** 2; if (e < d) { d = e; best = i; } });
-      p.forEach((v, i) => { sums[best][i] += v; }); sums[best][3]++;
-    }
-    groups = sums.map((s, i) => s[3] ? { p: s.slice(0, 3).map(v => v / s[3]), n: s[3] / points.length } : { p: groups[i].p, n: 0 });
-  }
-  groups = groups.filter(g => g.n > 0.05).sort((a, b) => b.n - a.n);
-  const isWhite = g => light(g.p) > 185 && Math.max(...g.p) - Math.min(...g.p) < 50;
-  const whites = groups.filter(isWhite), rest = groups.filter(g => !isWhite(g));
-  const whiteShare = whites.reduce((sum, g) => sum + g.n, 0);
-  if (!rest.length || whiteShare > 0.55) {   // a white cat, perhaps with patches
-    const base = [251, 249, 245], [a, b] = rest;
-    return [base, a ? a.p : base, (b || a || { p: base }).p, [255, 255, 255], base, [43, 35, 32]].map(hex);
-  }
-  const base = rest[0].p, darker = rest.slice(1).filter(g => light(g.p) < light(base) - 12)[0];
-  const dark = light(base) < 80;
-  return [base, darker ? darker.p : mix(base, [30, 20, 15], dark ? 0 : 0.25), base,
-    whites.length ? whites[0].p : mix(base, [255, 250, 240], dark ? 0.12 : 0.55), base, dark ? [243, 207, 78] : [43, 35, 32]].map(hex);
+// ---- a coat from a photo
+
+// Colours as [lightness 0…1, a, b] in OKLab, where equal steps look equally different.
+function toLab(r, g, b) {
+  const [R, G, B] = [r, g, b].map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B),
+    s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
+function toHex([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return "#" + [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+    .map(v => Math.max(0, Math.min(1, v))).map(v => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+    .map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+}
+const chroma = c => Math.hypot(c[1], c[2]);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const quantile = (list, q) => [...list].sort((a, b) => a - b)[Math.floor(q * (list.length - 1))];
+const middle = list => [0, 1, 2].map(i => quantile(list.map(c => c[i]), 0.5));   // the median isn't thrown by a few odd pixels
+
+const KINDS = ["tabby", "solid", "calico", "points", "white"];
+
+// What the photo says about the cat: the colour of each part, and which kind of coat that adds up to.
+function readCoat(photo) {
+  const { width: iw, height: ih } = photo.img, k = Math.min(1, 320 / Math.max(iw, ih)), w = Math.round(iw * k), h = Math.round(ih * k);
+  const c = newCanvas(w, h).getContext("2d", { willReadFrequently: true });
+  if (!photo.cut) {   // the background is still there: only trust a circle around the face, or the middle
+    const { x, y, side } = photo.circle;
+    c.beginPath(); c.arc(x * k, y * k, side * k / 2, 0, Math.PI * 2); c.clip();
+  }
+  c.drawImage(photo.img, 0, 0, w, h);
+  const px = c.getImageData(0, 0, w, h).data, fur = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (px[i + 3] > 220) fur.push({ x, y, rgb: [px[i], px[i + 1], px[i + 2]] });
+  }
+  if (fur.length < 60) return null;
+  for (const p of fur) p.lab = toLab(...p.rgb);
+
+  // The light: whatever is brightest in the scene, or on the cat, was probably white. That tint is taken
+  // out of every colour, and a dim photo is brightened.
+  const bright = quantile(fur.map(p => p.lab[0]), 0.97), top = fur.filter(p => p.lab[0] > bright - 0.07);
+  const own = [0, 1, 2].map(i => quantile(top.map(p => p.rgb[i]), 0.5)), ownLab = toLab(...own);
+  const scene = photo.light && toLab(...photo.light);
+  const lamp = scene && scene[0] > Math.max(0.45, ownLab[0] - 0.03) && chroma(scene) < 0.11 ? photo.light
+    : ownLab[0] > 0.68 && chroma(ownLab) < 0.03 ? own : null;
+  if (lamp) {
+    const linear = v => (v / 255) ** 2.2, gain = lamp.map(v => clamp(linear(238) / linear(v), 0.7, 3));
+    for (const p of fur) p.lab = toLab(...p.rgb.map((v, i) => Math.min(255, 255 * (linear(v) * gain[i]) ** (1 / 2.2))));
+  }
+
+  const place = name => photo.points?.[name] && [photo.points[name][0] * w, photo.points[name][1] * h];
+  const [eyeL, eyeR, nose] = ["eyeL", "eyeR", "nose"].map(place);
+  const span = eyeL && eyeR ? Math.hypot(eyeL[0] - eyeR[0], eyeL[1] - eyeR[1]) : 0;
+  const near = ([x, y], r) => fur.filter(p => (p.x - x) ** 2 + (p.y - y) ** 2 < r * r).map(p => p.lab);
+  const isWhite = c => c[0] > 0.79 && chroma(c) < 0.032;
+  const all = fur.map(p => p.lab), coloured = all.filter(c => !isWhite(c)), white = 1 - coloured.length / all.length;
+  const isOrange = c => chroma(c) > 0.095 && c[0] > 0.45, isBlack = c => c[0] < 0.36 && chroma(c) < 0.04;
+  const share = test => all.filter(test).length / all.length;
+
+  const found = { white, orange: null, black: null, ears: null, eyes: null, texture: 0 };
+  found.main = middle(coloured.length > 40 ? coloured : all);
+  if (share(isOrange) > 0.08) found.orange = middle(all.filter(isOrange));
+  if (share(isBlack) > 0.06) found.black = middle(all.filter(isBlack));
+
+  if (span > 6) {
+    const up = nose ? [(eyeL[0] + eyeR[0]) / 2 - nose[0], (eyeL[1] + eyeR[1]) / 2 - nose[1]] : [0, -span / 2], len = Math.hypot(...up) || 1;
+    const above = (x, y, d) => [x + up[0] / len * d * span, y + up[1] / len * d * span], mid = [(eyeL[0] + eyeR[0]) / 2, (eyeL[1] + eyeR[1]) / 2];
+    // Ears, half-way from root to tip.
+    const ears = ["L", "R"].flatMap(s => {
+      const tip = place("earTop" + s), root = place("earBottom" + s);
+      return tip && root ? near([(tip[0] + root[0]) / 2, (tip[1] + root[1]) / 2], span * 0.18) : [];
+    });
+    if (ears.length > 12) found.ears = middle(ears);
+    // The face beside the eyes shows the coat with the least shadow; the crown shows the stripes.
+    const out = (e, o) => [e[0] + (e[0] - o[0]) * 0.3, e[1] + (e[1] - o[1]) * 0.3];
+    const cheeks = [out(eyeL, eyeR), out(eyeR, eyeL)].flatMap(([x, y]) => near(above(x, y, -0.3), span * 0.22)).filter(c => !isWhite(c));
+    if (cheeks.length > 20) found.cheeks = middle(cheeks);
+    const crown = near(above(...mid, 0.75), span * 0.32).filter(c => !isWhite(c));
+    if (crown.length > 30) {
+      const light = crown.map(c => c[0]), dark = quantile(light, 0.3);
+      found.texture = quantile(light, 0.88) - quantile(light, 0.12);
+      found.stripes = middle(crown.filter(c => c[0] <= dark));
+    }
+    // Eyes: the most colourful pixels that aren't pupil or glint.
+    const iris = [eyeL, eyeR].flatMap(e => near(e, span * 0.13)).filter(c => c[0] > 0.3 && c[0] < 0.88);
+    if (iris.length > 6) {
+      const keen = quantile(iris.map(chroma), 0.75), colour = middle(iris.filter(c => chroma(c) >= keen));
+      if (chroma(colour) > 0.03) found.eyes = colour;
+    }
+  } else {
+    const light = coloured.map(c => c[0]);
+    const dark = light.length > 40 && quantile(light, 0.25);
+    if (light.length > 40) { found.texture = (quantile(light, 0.85) - quantile(light, 0.15)) * 0.6; found.stripes = middle(coloured.filter(c => c[0] <= dark)); }
+  }
+
+  const body = found.cheeks || found.main;
+  const pale = middle(all);
+  found.pale = pale;
+  found.kind = found.ears && pale[0] > 0.66 && pale[0] - found.ears[0] > 0.24 && chroma(pale) < 0.09 && !(found.orange && found.black) && white + share(c => c[0] > 0.6) > 0.8 ? "points"
+    : white > 0.8 || white > 0.55 && found.main[0] > 0.65 && chroma(found.main) < 0.04 ? "white"   // the rest is only shade
+    : white > 0.15 && found.orange && found.black ? "calico"
+    : found.texture > 0.1 && body[0] > 0.36 ? "tabby" : "solid";
+  return found;
+}
+
+// Fur in a photo is greyer and darker than it looks to us, so pixel fur is a little lighter and more colourful.
+const fresh = ([L, a, b], lift = 0.02) => {
+  const c = Math.hypot(a, b), to = c < 0.012 ? c : Math.min(0.13, Math.max(c, Math.min(c * 1.8, c + 0.035)));
+  return [clamp(L < 0.38 ? L + 0.02 : L + lift, 0.3, 0.97), a * to / (c || 1), b * to / (c || 1)];
+};
+
+// The coat's colours, in the order of agent_hub_pet.PARTS, for a kind of coat.
+function coatOf(found, kind = found.kind) {
+  const snow = [0.982, 0, 0.006], pure = [1, 0, 0], ink = [0.2, 0.01, 0.005];
+  const { cheeks, main, stripes, ears, orange, black } = found;
+  let base = fresh(cheeks ? cheeks.map((v, i) => v * 0.6 + main[i] * 0.4) : main);
+  let marks = base, patch = base, belly, points = base, paws = base;
+  const bib = found.white > 0.06;   // white chest, muzzle and paws go together
+  if (kind === "white") base = marks = patch = points = paws = snow;
+  else if (kind === "calico") {
+    base = paws = snow;
+    marks = points = fresh(orange || [0.72, 0.06, 0.12]); patch = fresh(black || [0.32, 0.005, 0.01]);
+  } else if (kind === "points") {
+    base = marks = patch = fresh(found.pale[0] > 0.6 ? found.pale : [0.9, 0.005, 0.025]);
+    const dark = ears && ears[0] < base[0] - 0.15 ? fresh(ears, 0) : [0.45, 0.02, 0.03];
+    points = paws = dark;
+  } else if (found.white > 0.6) {   // white with patches
+    marks = patch = base; base = points = paws = snow;
+  } else if (kind === "tabby") {
+    const dark = stripes || main;   // far enough from the base to be seen at this size
+    marks = fresh([Math.min(dark[0], base[0] - 0.2), dark[1], dark[2]], 0);
+    marks[0] = clamp(marks[0], 0.24, base[0] - 0.17);
+  }
+  if (kind !== "calico" && kind !== "white" && kind !== "points" && found.white <= 0.6) {
+    if (bib) paws = snow;
+    if (ears) { const e = fresh(ears); if (Math.abs(e[0] - base[0]) > 0.12 && e[0] < 0.9) points = [(e[0] + base[0]) / 2, (e[1] + base[1]) / 2, (e[2] + base[2]) / 2]; }
+  }
+  belly = kind === "white" || kind === "calico" || bib ? pure : base.map((v, i) => v + ([0.97, 0.005, 0.03][i] - v) * (base[0] < 0.4 ? 0.1 : 0.5));
+
+  // An eye is two pixels, so it has to stand out from the face: light on a dark cat, dark on a light one.
+  let eyes = ink;
+  if (base[0] < 0.45) eyes = found.eyes ? [0.84, ...tint(found.eyes, 0.15)] : [0.86, 0, 0.15];
+  else if (found.eyes) eyes = [clamp(base[0] - 0.24, 0.36, 0.52), ...tint(found.eyes, 0.12)];
+  else if (kind === "points") eyes = [0.52, -0.04, -0.12];
+  return [base, marks, patch, belly, points, eyes, paws].map(toHex);
+}
+const tint = (c, strength) => [c[1], c[2]].map(v => v / (chroma(c) || 1) * strength);
 
 async function readPicture(file) {
   const res = await fetch("/api/pet/photo", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
@@ -838,7 +950,8 @@ function usePhoto(picture, d) {
   const [x, y, hw, hh] = picture.head || [0.1, 0.1, 0.8, 0.8];
   picture.circle = { x: (x + hw / 2) * w, y: (y + hh / 2) * h, side: picture.head ? Math.max(hw * w, hh * h) : Math.min(w, h) * 0.8 };
   d.photo = picture; d.saved = null;
-  d.colours = coatFrom(picture) || d.colours;
+  d.found = readCoat(picture);
+  if (d.found) { d.kind = d.found.kind; d.colours = coatOf(d.found); }
 }
 
 // A picture for one status. An animation plays as it is; a still one gets a small movement that suits the status.
@@ -911,11 +1024,13 @@ function renderMine(d) {
     el("button", { type: "button", class: "btn", "data-focus": "upload", ...(d.busy ? { disabled: "" } : {}), onclick: () => choosePicture(usePhoto) },
       d.busy ? T.catReading : d.photo ? T.catUploadAgain : T.catUpload),
     el("p", {}, T.catPrivate),
+    d.photo && d.found ? el("div", { class: "kinds" }, el("p", {}, T.catKind),
+      segment(T.catKind, KINDS.map(k => [k, T.catKinds[k]]), d.kind, k => { d.kind = k; d.colours = coatOf(d.found, k); redrawSafely(); })) : null,
     // A cat saved with pictures of its own can't be recoloured; one that was drawn can.
     d.saved && !d.info.recipe ? null : el("div", { class: "paints", role: "group", "aria-label": T.catColours }, ...T.catParts.map((name, i) => {
       const input = el("input", { type: "color", "data-focus": "paint-" + i, oninput: e => {
         // Parts that had the base colour keep following it.
-        const before = d.colours[i], same = i === 0 ? [2, 4].filter(j => d.colours[j] === before) : [];
+        const before = d.colours[i], same = i === 0 ? [2, 4, 6].filter(j => d.colours[j] === before) : [];
         for (const j of [i, ...same]) { d.colours[j] = e.target.value; catDialog.querySelector(`[data-focus="paint-${j}"]`).value = e.target.value; }
         d.saved = null; repaint(d);
       } });

@@ -156,7 +156,7 @@ class Pet:
             self.coat = data["coat"]
         if data.get("mode") in self.MODES and (data["mode"] != "custom" or self.custom):
             self.mode = data["mode"]
-        self.rev, self.recipe = data.get("rev") or 0, data.get("recipe")
+        self.rev, self.recipe = data.get("rev") or 0, agent_hub_pet.upgrade(data.get("recipe"))
 
     @staticmethod
     def check_strip(png, frames, fps):
