@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Hub：一眼看清哪个 AI agent 在等你</title>
-<meta name="description" content="把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。">
+<title>Agent Hub：你的猫，替你盯着 AI 干活</title>
+<meta name="description" content="一只像素小猫告诉你哪个 AI agent 在等你。把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板，开源免费。">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="assets/favicon.png">
 <link rel="alternate" hreflang="zh-CN" href="https://sagezhzhz.github.io/agent-hub/?lang=zh">
@@ -48,15 +48,24 @@ h1, h2, h3 { font-weight: 400; text-wrap: balance; }
 .btn-s { min-height: 36px; padding: 0 16px; font-size: 13.5px; }
 
 /* Hero */
-.hero { padding: 84px 0 0; text-align: center; background: radial-gradient(70% 460px at 50% 0, var(--surface), transparent 100%); }
-.chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 15px 0 12px; background: #000; color: #fff; border-radius: 0 0 14px 14px; font-size: 13px; font-weight: 500; overflow: hidden; }
-.chip .dot { width: 7px; height: 7px; border-radius: 50%; transition: background .3s; flex: none; }
-.chip span:last-child { display: inline-block; transition: transform .35s var(--ease), opacity .35s; }
-.chip.swap span:last-child { transform: translateY(10px); opacity: 0; }
-h1 { font-size: clamp(36px, 5vw, 56px); line-height: 1.22; letter-spacing: -.01em; margin-top: 26px; }
-.hero p.sub { margin: 20px auto 0; max-width: 560px; font-size: 18px; color: var(--muted); }
+.hero { padding: 64px 0 0; text-align: center; background: radial-gradient(70% 460px at 50% 0, var(--surface), transparent 100%); }
+h1 { font-size: clamp(36px, 5vw, 56px); line-height: 1.22; letter-spacing: -.01em; }
+.hero p.sub { margin: 20px auto 0; max-width: 620px; text-wrap: pretty; font-size: 18px; color: var(--muted); }
 .cta { display: flex; justify-content: center; gap: 10px; margin-top: 30px; flex-wrap: wrap; }
 .req { margin-top: 14px; font-size: 13px; color: var(--muted); }
+/* The status cat: strips of square 24px frames drawn by agent_hub_pet.py. Sizes are multiples of 24 so pixels stay sharp. */
+.cat { --s: 24px; display: block; width: var(--s); height: var(--s); background: 0 0 / auto 100% no-repeat; image-rendering: pixelated; animation: cat var(--dur) steps(var(--n)) infinite; }
+@keyframes cat { to { background-position-x: calc(var(--s) * var(--n) * -1); } }
+.cats { display: grid; grid-template-columns: repeat(4, 1fr); max-width: 880px; margin: 36px auto 0; padding: 0; list-style: none; }
+.cats .cat { --s: 144px; margin: 0 auto; }
+.cats b { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 16px; font-weight: 500; }
+.cats b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.cats span { display: block; font-size: 14px; color: var(--muted); }
+.coats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 24px; }
+.coats button { width: 60px; height: 60px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer; transition: background .2s; }
+.coats button:hover { background: var(--surface); }
+.coats button[aria-checked=true] { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.coats .cat { --s: 48px; animation: none; }
 .frame { background: var(--bg); border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 1px rgba(14, 14, 16, .06), 0 30px 70px -20px rgba(14, 14, 16, .22); }
 .frame video, .frame img { width: 100%; height: auto; }
 .hero .frame { max-width: 1040px; margin: 56px auto 0; }
@@ -176,7 +185,12 @@ footer { padding: 72px 0 40px; }
 @media (max-width: 760px) {
   .nav-links, .nav-right .gh { display: none; }
   .sec { padding: 72px 0; }
-  .hero { padding-top: 56px; }
+  .hero { padding-top: 40px; }
+  .cats { grid-template-columns: 1fr 1fr; gap: 24px 0; margin-top: 32px; }
+  .cats .cat { --s: 96px; }
+  .coats { gap: 0; }
+  .coats button { width: 46px; height: 56px; }
+  .coats .cat { --s: 36px; }
   .hero .frame { margin-top: 40px; border-radius: 14px; }
   .frame { border-radius: 14px; }
   .tabs { justify-content: flex-start; margin: 28px 0 8px; }
@@ -212,14 +226,28 @@ footer { padding: 72px 0 40px; }
 <main id="top">
 <header class="hero">
   <div class="wrap">
-    <div class="chip" data-chip aria-hidden="true"><span class="dot" style="background:var(--wait)"></span><span>3 个对话在等你</span></div>
-    <h1 data-en="See which agent&lt;br&gt;is waiting on you">一眼看清，<br><span class="nb">哪个 agent</span> <span class="nb">在等你</span></h1>
-    <p class="sub" data-en="Conversations from Codex, Claude, Grok Bot, WorkBuddy, Cursor and Antigravity on one local board. Click a card to jump back in.">Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话，排进同一块本地看板。点一下卡片，回到那个对话。</p>
+    <h1 data-en="Your cat watches the AI&lt;br&gt;so you don&#x27;t have to">你的猫，<span class="nb">替你盯着 AI 干活</span></h1>
+    <p class="sub" data-en="When an agent needs you, it meows. When one finishes, it&#x27;s dinner time. Pick a coat, or use a photo to give it your own cat&#x27;s colours.">agent 等你处理，它就喵喵叫；活干完了，它就开饭。选一只喜欢的，或者传张照片，换成你家猫的毛色。</p>
     <div class="cta">
       <a class="btn btn-p" data-dmg href="https://github.com/sagezhzhz/agent-hub/releases/latest" data-en="Download for macOS">下载 macOS 版</a>
       <a class="btn btn-g" href="https://github.com/sagezhzhz/agent-hub" data-en="View source">查看源码</a>
     </div>
     <p class="req" data-en="Apple Silicon · macOS 13 or later · Signed and notarized by Apple · Free and open source">Apple Silicon · macOS 13 及以上 · 已签名并通过 Apple 公证 · 开源免费</p>
+    <ul class="cats">
+      <li style="--c:var(--wait)"><i class="cat" data-cat="waiting" aria-hidden="true" style="--n:33;--dur:4.12s;background-image:url(assets/cat/orange-waiting.png)"></i><b data-en="Needs you">需要你处理</b><span data-en="Meows">喵喵叫</span></li>
+      <li style="--c:var(--done)"><i class="cat" data-cat="unseen" aria-hidden="true" style="--n:56;--dur:8.00s;background-image:url(assets/cat/orange-unseen.png)"></i><b data-en="Just finished">刚完成</b><span data-en="Eats, washes, stretches">吃饭、洗脸、伸懒腰</span></li>
+      <li style="--c:var(--run)"><i class="cat" data-cat="running" aria-hidden="true" style="--n:54;--dur:4.50s;background-image:url(assets/cat/orange-running.png)"></i><b data-en="Running">运行中</b><span data-en="Gallops, chases yarn">奔跑、扑毛线球</span></li>
+      <li style="--c:#c9c6bd"><i class="cat" data-cat="idle" aria-hidden="true" style="--n:52;--dur:13.00s;background-image:url(assets/cat/orange-idle.png)"></i><b data-en="Recent">最近</b><span data-en="Curls up and naps">蜷着睡觉</span></li>
+    </ul>
+    <div class="coats" role="radiogroup" aria-label="选一只猫" data-en-aria="Pick a cat">
+      <button type="button" role="radio" aria-checked="true" tabindex="0" data-coat="orange" aria-label="橘猫" data-en-aria="Orange"><i class="cat" style="background-image:url(assets/cat/orange-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="tabby" aria-label="狸花" data-en-aria="Tabby"><i class="cat" style="background-image:url(assets/cat/tabby-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="black" aria-label="黑猫" data-en-aria="Black"><i class="cat" style="background-image:url(assets/cat/black-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="tuxedo" aria-label="奶牛" data-en-aria="Tuxedo"><i class="cat" style="background-image:url(assets/cat/tuxedo-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="white" aria-label="白猫" data-en-aria="White"><i class="cat" style="background-image:url(assets/cat/white-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="calico" aria-label="三花" data-en-aria="Calico"><i class="cat" style="background-image:url(assets/cat/calico-waiting.png)"></i></button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1" data-coat="siamese" aria-label="暹罗" data-en-aria="Siamese"><i class="cat" style="background-image:url(assets/cat/siamese-waiting.png)"></i></button>
+    </div>
     <div class="frame">
       <video data-auto muted loop playsinline preload="auto" data-media="hero" poster="media/hero.jpg" src="media/hero.mp4" aria-label="Agent Hub 真实界面录屏：对话随状态变化在四列之间移动。" data-en-aria="Screen recording of the real Agent Hub interface: conversations move between four columns as their status changes."></video>
     </div>
@@ -424,15 +452,11 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
     fit: { zh: ['随窗口宽度自动变成四列、两列、一列。', 'Agent Hub 真实界面录屏：窗口变窄时布局自动调整。'], en: ['Four columns, two, or one, following the window width.', 'Screen recording of the real Agent Hub interface: the layout adapts as the window narrows.'] },
     keys: { zh: ['右下角显示当前按键。', 'Agent Hub 真实界面录屏：用键盘选择、标记和搜索对话。'], en: ['The current key is shown at the bottom right.', 'Screen recording of the real Agent Hub interface: selecting, marking and searching conversations from the keyboard.'] },
   };
-  const LINES = {
-    zh: [['var(--wait)', '3 个对话在等你'], ['var(--done)', '4 个刚刚完成'], ['var(--run)', '4 个正在运行']],
-    en: [['var(--wait)', '3 agents need you'], ['var(--done)', '4 just finished'], ['var(--run)', '4 still running']],
-  };
   const META = {
-    zh: ['Agent Hub：一眼看清哪个 AI agent 在等你', '把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板。开源、本地运行，点击卡片直接回到对应对话。'],
-    en: ['Agent Hub: see which AI agent is waiting on you', 'One local board for your conversations in Codex, Claude, Grok Bot, WorkBuddy, Cursor and Antigravity. Open source and local. Click a card to jump back in.'],
+    zh: ['Agent Hub：你的猫，替你盯着 AI 干活', '一只像素小猫告诉你哪个 AI agent 在等你。把 Codex、Claude、Grok Bot、WorkBuddy、Cursor 和 Antigravity 的对话排进一块本地看板，开源免费。'],
+    en: ['Agent Hub: your cat watches the AI so you don\'t have to', 'A pixel cat tells you which AI agent is waiting. One local board for Codex, Claude, Grok Bot, WorkBuddy, Cursor and Antigravity. Free and open source.'],
   };
-  let lang = 'zh', lineIndex = 0;
+  let lang = 'zh';
   const safeStore = { get() { try { return localStorage.getItem('hub.site.lang'); } catch { return null; } }, set(v) { try { localStorage.setItem('hub.site.lang', v); } catch {} } };
   const mediaPath = (k, ext) => `media/${lang === 'en' ? 'en/' : ''}${k}.${ext}`;
 
@@ -525,8 +549,6 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
       if (FIGS[k]) v.setAttribute('aria-label', FIGS[k][lang][1]);
       if (was) play(v);
     });
-    chip.children[0].style.background = LINES[lang][lineIndex][0];
-    chip.children[1].textContent = LINES[lang][lineIndex][1];
     active = -1;
     spy();
   }
@@ -539,7 +561,6 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
     applyLang(next);
   });
 
-  const chip = document.querySelector('[data-chip]');
   const asked = new URLSearchParams(location.search).get('lang');
   const stored = safeStore.get();
   const initial = ['zh', 'en'].includes(asked) ? asked : ['zh', 'en'].includes(stored) ? stored : (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
@@ -554,18 +575,22 @@ cd agent-hub &amp;&amp; python3 agent_hub.py</pre>
   }), { threshold: .2 });
   $$('video').forEach(v => seen.observe(v));
 
-  if (!REDUCED) {
-    setInterval(() => {
-      if (document.hidden) return;
-      chip.classList.add('swap');
-      setTimeout(() => {
-        lineIndex = (lineIndex + 1) % LINES[lang].length;
-        chip.children[0].style.background = LINES[lang][lineIndex][0];
-        chip.children[1].textContent = LINES[lang][lineIndex][1];
-        chip.classList.remove('swap');
-      }, 320);
-    }, 2600);
+  // Picking a coat changes all four cats.
+  const coats = $$('[data-coat]'), cats = $$('[data-cat]');
+  function wear(button) {
+    coats.forEach(b => { const on = b === button; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+    cats.forEach(c => { c.style.backgroundImage = `url(assets/cat/${button.dataset.coat}-${c.dataset.cat}.png)`; });
   }
+  coats.forEach((b, i) => {
+    b.addEventListener('click', () => wear(b));
+    b.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const next = coats[(i + step + coats.length) % coats.length];
+      next.focus(); wear(next);
+    });
+  });
 })();
 </script>
 </body>
