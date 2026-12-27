@@ -113,6 +113,30 @@ class DesktopBackendTests(unittest.TestCase):
         with self.request(base + "/api/pet", {"mode": "off"}, base) as response:
             self.assertEqual(json.load(response)["pet"]["mode"], "off")
 
+    def test_meow_can_be_heard_and_turned_off(self):
+        process, base, _ = self.start(demo=False)
+        with self.request(base + "/api/pet") as response:
+            pet = json.load(response)
+        self.assertTrue(pet["sound"])
+        self.assertGreater(pet["meows"], 0)
+        for n in range(1, pet["meows"] + 1):
+            with self.request(f"{base}/pet/meow-{n}.m4a") as response:
+                self.assertEqual(response.read()[4:8], b"ftyp")
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request(f"{base}/pet/meow-{pet['meows'] + 1}.m4a")
+        self.assertEqual(error.exception.code, 404)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request(base + "/api/pet", {"mode": "builtin", "sound": "no"}, base)
+        self.assertEqual(error.exception.code, 400)
+        with self.request(base + "/api/pet", {"mode": "builtin", "sound": False}, base) as response:
+            self.assertEqual(json.load(response)["pet"]["meows"], 0)
+        process.terminate(); process.wait(timeout=5)
+        _, base, _ = self.start(demo=False)
+        with self.request(base + "/api/pet", {"mode": "builtin", "coat": "white"}, base) as response:
+            self.assertEqual(json.load(response)["pet"]["meows"], 0)   # still off after a restart and another change
+        with self.request(base + "/api/pet", {"mode": "off", "sound": True}, base) as response:
+            self.assertEqual(json.load(response)["pet"]["meows"], 0)   # no cat, no meow
+
     def test_busy_port_falls_back_and_shutdown_releases_port(self):
         with socket.socket() as occupied:
             occupied.bind(("127.0.0.1", 0)); occupied.listen()

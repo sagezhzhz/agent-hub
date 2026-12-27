@@ -245,6 +245,7 @@ struct Pet: Decodable, Equatable {
     struct Strip: Decodable, Equatable { let frames: Int; let fps: Double }
     let mode: String
     let rev: Double
+    let meows: Int?    // how many calls there are at /pet/meow-<n>.m4a; 0 when the cat is to stay quiet
     let states: [String: Strip]
 }
 
@@ -280,6 +281,8 @@ final class Hub: ObservableObject {
     @Published var cats: [String: CatFrames] = [:]   // by status; empty when the cat is off
 
     private var pet: Pet?
+    private var meows: [NSSound] = []
+    private var lastMeow = Date.distantPast
     private var known: Set<String>?   // waiting/unseen keys from the last poll; nil until the first one
     private var iconTried: Set<String> = []
     private var misses = 0
@@ -360,6 +363,7 @@ final class Hub: ObservableObject {
 
     private func showBanner(_ s: Session) {
         withAnimation(spring) { banner = s }
+        if s.status == "waiting" { meow() }
         bannerTimer?.invalidate()
         bannerTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
             withAnimation(spring) { self?.banner = nil }
@@ -374,9 +378,27 @@ final class Hub: ObservableObject {
         }.resume()
     }
 
+    /// One of the cat's calls, picked at random. An agent that keeps asking doesn't get to set it off each time.
+    private func meow() {
+        guard let call = meows.randomElement(), Date().timeIntervalSince(lastMeow) > 8 else { return }
+        lastMeow = Date()
+        call.play()
+    }
+
+    private func loadMeows(_ count: Int) {
+        meows = []
+        for n in 0..<max(count, 0) {
+            URLSession.shared.dataTask(with: URL(string: "\(base)/pet/meow-\(n + 1).m4a")!) { data, resp, _ in
+                guard (resp as? HTTPURLResponse)?.statusCode == 200, let data = data, let call = NSSound(data: data) else { return }
+                DispatchQueue.main.async { if self.pet?.meows == count { self.meows.append(call) } }
+            }.resume()
+        }
+    }
+
     /// Swap cats only once every strip has arrived, so a change never shows half of each.
     private func loadCats(_ wanted: Pet?) {
         pet = wanted
+        loadMeows(wanted?.meows ?? 0)
         guard let wanted = wanted, wanted.mode != "off" else {
             withAnimation(spring) { cats = [:] }
             return

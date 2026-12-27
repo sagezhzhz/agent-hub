@@ -146,6 +146,9 @@
   .paints { display: flex; flex-wrap: wrap; gap: 8px 14px; }
   .paints label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
   .paints input { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+  .meow { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .meow label { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+  .meow input { width: 16px; height: 16px; margin: 0; accent-color: var(--focus); cursor: pointer; }
   .cats .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .cats .actions .btn.primary { flex-grow: 0; min-width: 96px; }
   .cats :focus-visible, .cat-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -242,7 +245,7 @@ const STRINGS = {
     catStart: "上传一张露出正脸的照片，会按它的毛色画出一只像素小猫。",
     catColours: "毛色", catParts: ["底色", "花纹", "斑块", "肚子和嘴", "耳朵", "眼睛", "爪子"],
     catKind: "认错了？换一种花色", catKinds: { tabby: "虎斑", solid: "纯色", calico: "三花", points: "重点色", white: "白猫" },
-    catReplace: "换成图片", catReset: "恢复", catBadPhoto: "读不了这张图片，换一张试试", catSaved: "已换上新的小猫", catSavedOff: "已关闭小猫", save: "保存", cancel: "取消",
+    catReplace: "换成图片", catReset: "恢复", catBadPhoto: "读不了这张图片，换一张试试", catSaved: "已换上新的小猫", catSavedOff: "已关闭小猫", catMeow: "有对话需要你时，喵一声", catHear: "听一下", save: "保存", cancel: "取消",
     noFolder: "无文件夹", bot: "Bot", groupMembers: n => `群组 · ${n} 个成员`, untitled: "未命名对话",
   },
   en: {
@@ -272,7 +275,7 @@ const STRINGS = {
     catStart: "Pick a photo that shows your cat's face. You get a pixel cat in its colours.",
     catColours: "Coat", catParts: ["Base", "Markings", "Patches", "Belly and muzzle", "Ears", "Eyes", "Paws"],
     catKind: "Not quite? Pick another coat", catKinds: { tabby: "Tabby", solid: "Solid", calico: "Calico", points: "Colourpoint", white: "White" },
-    catReplace: "Use a picture", catReset: "Reset", catBadPhoto: "Couldn't read that picture. Try another one", catSaved: "Your new cat is in", catSavedOff: "Cat turned off", save: "Save", cancel: "Cancel",
+    catReplace: "Use a picture", catReset: "Reset", catBadPhoto: "Couldn't read that picture. Try another one", catSaved: "Your new cat is in", catSavedOff: "Cat turned off", catMeow: "Meow when a conversation needs you", catHear: "Listen", save: "Save", cancel: "Cancel",
     noFolder: "No folder", bot: "Bot", groupMembers: n => `Group · ${n} members`, untitled: "Untitled",
   },
 };
@@ -723,7 +726,7 @@ const drawnStrip = (st, coat) =>
 async function openCats() {
   try {
     const info = await (await fetch("/api/pet", { cache: "no-store" })).json();
-    draft = { info, mode: info.mode === "off" ? "builtin" : info.mode, coat: info.coat, colours: info.recipe || [...info.coats[info.coat]],
+    draft = { info, mode: info.mode === "off" ? "builtin" : info.mode, coat: info.coat, sound: info.sound, colours: info.recipe || [...info.coats[info.coat]],
       photo: null, found: null, kind: null, saved: null, own: {}, strips: null, thumbs: {}, busy: false };
     if (info.custom) {
       draft.saved = Object.fromEntries(await Promise.all(STATUSES.map(async st => {
@@ -1011,11 +1014,23 @@ function renderCats() {
     mine ? renderMine(d) : el("div", { class: "coats", role: "radiogroup", "aria-label": T.catBuiltin }, ...Object.keys(d.info.coats).map(name =>
       el("button", { type: "button", role: "radio", "aria-checked": String(name === d.coat), "data-focus": "coat-" + name, onclick: () => { d.coat = name; redrawSafely(); } },
         catView(d.thumbs[name], { still: true }), T.catCoats[name] || name))),
+    renderMeow(d),
     el("div", { class: "actions" },
       el("button", { type: "button", class: "btn", style: "margin-right:auto", onclick: () => saveCat("off") }, T.catOff),
       el("button", { type: "button", class: "btn", onclick: () => catDialog.close() }, T.cancel),
       el("button", { type: "button", class: "btn primary", ...(d.busy ? { disabled: "" } : {}), onclick: () => saveCat(d.mode) }, T.save)));
   if (focus) catDialog.querySelector(`[data-focus="${focus}"]`)?.focus();
+}
+
+function renderMeow(d) {
+  const box = el("input", { type: "checkbox", "data-focus": "meow", onchange: e => { d.sound = e.target.checked; } });
+  box.checked = d.sound;
+  return el("div", { class: "meow" }, el("label", {}, box, T.catMeow),
+    el("button", { type: "button", class: "link", "data-focus": "hear", onclick: () => {
+      d.call?.pause();
+      d.call = new Audio(`/pet/meow-${1 + Math.floor(Math.random() * d.info.sounds)}.m4a`);
+      d.call.play().catch(() => toast(T.failed));
+    } }, T.catHear));
 }
 
 function renderMine(d) {
@@ -1061,7 +1076,7 @@ function showStage(d) {
 async function saveCat(mode) {
   const d = draft;
   if (!d || d.busy) return;
-  const body = { mode, coat: d.coat };
+  const body = { mode, coat: d.coat, sound: d.sound };
   try {
     if (mode === "custom") {
       clearTimeout(redrawTimer);

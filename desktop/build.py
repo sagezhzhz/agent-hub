@@ -94,6 +94,7 @@ def main():
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
         "--name", "agent-hub-server", "--paths", ROOT,
         "--add-data", f"{ROOT / 'agent_hub.html'}:.",
+        "--add-data", f"{ROOT / 'agent_hub_sounds'}:agent_hub_sounds",
         "--distpath", BUILD / "frozen", "--workpath", BUILD / "pyinstaller",
         "--specpath", BUILD / "spec", ROOT / "desktop/server_entry.py", env=environment)
 

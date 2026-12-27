@@ -56,6 +56,7 @@ PAGE = Path(__file__).with_name("agent_hub.html")
 DATA_DIR = Path(os.environ["AGENT_HUB_DATA_DIR"]) if os.environ.get("AGENT_HUB_DATA_DIR") else Path(__file__).parent
 STATE_FILE = DATA_DIR / "agent_hub_state.json"
 PET_DIR = DATA_DIR / "agent_hub_cat"
+MEOWS = sorted(Path(__file__).with_name("agent_hub_sounds").glob("meow-*.m4a"))
 ICON_CACHE = HOME / "Library" / "Caches" / "agent-hub"
 ISLAND_SRC = Path(__file__).with_name("agent_hub_island.swift")
 ISLAND_BIN = ICON_CACHE / "agent-hub-island"
@@ -140,6 +141,7 @@ class Pet:
         self.lock = threading.Lock()
         self.mode, self.coat, self.rev, self.recipe = "builtin", "orange", 0, None
         self.custom = {}  # status -> {"png": bytes, "frames": n, "fps": n}
+        self.sound = True  # meow when a conversation needs you
         if folder:
             self._load()
 
@@ -156,6 +158,7 @@ class Pet:
             self.coat = data["coat"]
         if data.get("mode") in self.MODES and (data["mode"] != "custom" or self.custom):
             self.mode = data["mode"]
+        self.sound = data.get("sound") is not False
         self.rev, self.recipe = data.get("rev") or 0, agent_hub_pet.upgrade(data.get("recipe"))
 
     @staticmethod
@@ -171,10 +174,13 @@ class Pet:
         return {"png": png, "frames": frames, "fps": fps}
 
     def save(self, body):
-        """Apply {"mode", "coat", "custom", "recipe"} from the page; ValueError if any of it is wrong."""
+        """Apply {"mode", "coat", "custom", "recipe", "sound"} from the page; ValueError if any of it is wrong."""
         mode, coat, custom, recipe = body.get("mode"), body.get("coat", self.coat), body.get("custom"), body.get("recipe")
+        sound = body.get("sound", self.sound)
         if mode not in self.MODES or coat not in agent_hub_pet.COATS:
             raise ValueError("bad cat")
+        if type(sound) is not bool:
+            raise ValueError("bad sound")
         if recipe is not None and not agent_hub_pet.is_coat(recipe):
             raise ValueError("bad colours")
         strips = None
@@ -189,7 +195,7 @@ class Pet:
         with self.lock:
             if strips:
                 self.custom, self.recipe = strips, recipe
-            self.mode, self.coat, self.rev = mode, coat, now_ms()
+            self.mode, self.coat, self.sound, self.rev = mode, coat, sound, now_ms()
             if self.folder:
                 self._write(strips)
 
@@ -197,7 +203,7 @@ class Pet:
         self.folder.mkdir(parents=True, exist_ok=True)
         files = {f"{st}.png": s["png"] for st, s in (strips or {}).items()}
         files["pet.json"] = json.dumps({
-            "mode": self.mode, "coat": self.coat, "rev": self.rev, "recipe": self.recipe,
+            "mode": self.mode, "coat": self.coat, "rev": self.rev, "recipe": self.recipe, "sound": self.sound,
             "custom": {st: {"frames": s["frames"], "fps": s["fps"]} for st, s in self.custom.items()}}).encode()
         for name, content in files.items():
             tmp = self.folder / (name + ".tmp")
@@ -212,12 +218,13 @@ class Pet:
     def meta(self):
         """What the page and the island need to play the current cat; rev changes whenever the cat does."""
         source = self.custom if self.mode == "custom" else agent_hub_pet.meta()
-        return {"mode": self.mode, "rev": self.rev,
+        return {"mode": self.mode, "rev": self.rev, "meows": len(MEOWS) if self.sound and self.mode != "off" else 0,
                 "states": {st: {"frames": source[st]["frames"], "fps": source[st]["fps"]} for st in agent_hub_pet.STATUSES}}
 
     def editor(self):
         """Everything the cat dialog needs."""
         return {**self.meta(), "coat": self.coat, "coats": agent_hub_pet.COATS, "drawn": agent_hub_pet.meta(), "recipe": self.recipe,
+                "sound": self.sound, "sounds": len(MEOWS),
                 "custom": {st: {"png": base64.b64encode(s["png"]).decode(), "frames": s["frames"], "fps": s["fps"]}
                            for st, s in self.custom.items()} or None}
 
@@ -1405,6 +1412,7 @@ def collect(lang="zh"):
 
 ICON_PATH = re.compile(r"/icon/([a-z]+)\.png")
 PET_PATH = re.compile(r"/pet/(draw/)?([a-z]+)\.png")
+MEOW_PATH = re.compile(r"/pet/meow-([1-9])\.m4a")
 MAX_JSON = 32 * 1024 * 1024
 MAX_PHOTO = 60 * 1024 * 1024
 
@@ -1426,6 +1434,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         icon = ICON_PATH.fullmatch(path)
         pet = PET_PATH.fullmatch(path)
+        meow = MEOW_PATH.fullmatch(path)
         if path in ("/", "/index.html"):
             self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif icon and icon.group(1) in APPS:
@@ -1438,6 +1447,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, PET.editor())
         elif pet and pet.group(2) in agent_hub_pet.STATUSES:
             self.pet_strip(pet.group(2), draw=bool(pet.group(1)))
+        elif meow and int(meow.group(1)) <= len(MEOWS):
+            self.send(200, MEOWS[int(meow.group(1)) - 1].read_bytes(), "audio/mp4")
         elif path == "/api/ping":
             self.send(200, {"app": "agent-hub", "demo": DEMO, "desktop": DESKTOP})
         else:
