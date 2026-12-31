@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -179,6 +180,25 @@ sys.stdin.read()
                 os.kill(info["pid"], signal.SIGTERM)
             except ProcessLookupError:
                 pass
+
+
+class PressTests(unittest.TestCase):
+    def test_refused_press_is_reported_until_one_goes_through(self):
+        sys.path.insert(0, str(ROOT))
+        self.addCleanup(sys.path.remove, str(ROOT))
+        import agent_hub
+        self.addCleanup(setattr, agent_hub, "access_denied", None)
+
+        def press(code):
+            with mock.patch.object(agent_hub, "island_binary", return_value=Path("/island")), \
+                 mock.patch.object(agent_hub.subprocess, "run", return_value=mock.Mock(returncode=code)):
+                agent_hub.press_in_app("com.google.antigravity", "/c/x")
+            return agent_hub.access_denied
+
+        self.assertEqual(press(2)["app"], "antigravity")
+        self.assertIsNone(press(3))  # access is fine, the link just wasn't there
+        self.assertIsNotNone(press(2))
+        self.assertIsNone(press(0))
 
 
 if __name__ == "__main__":

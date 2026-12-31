@@ -214,6 +214,7 @@ let wing: CGFloat = 44      // width added on each side of the notch when compac
 let catWing: CGFloat = 56   // the same, with room for a cat next to the count
 let rowH: CGFloat = 40
 let maxRows = 6
+let noticeH: CGFloat = 56
 let pinPaneW: CGFloat = 190   // the current-projects pane on the left of the open island
 let listPaneW: CGFloat = 400
 let spring = Animation.spring(response: 0.38, dampingFraction: 0.78)
@@ -249,10 +250,13 @@ struct Pet: Decodable, Equatable {
     let states: [String: Strip]
 }
 
+/// The last click macOS refused to finish, because Agent Hub has no Accessibility access.
+struct Denied: Decodable, Equatable { let app: String; let at: Double }
+
 struct CatFrames { let images: [CGImage]; let fps: Double }
 
 struct AppMeta: Decodable { let name: String; let letter: String; let color: String }
-struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta]; let pinned: [Pin]?; let pet: Pet? }
+struct Payload: Decodable { let sessions: [Session]; let apps: [String: AppMeta]; let pinned: [Pin]?; let pet: Pet?; let accessDenied: Denied? }
 
 struct Geo: Equatable {
     var notchW: CGFloat = 0
@@ -269,6 +273,8 @@ final class Hub: ObservableObject {
     @Published var apps: [String: AppMeta] = [:]
     @Published var icons: [String: NSImage] = [:]
     @Published var banner: Session?
+    @Published var denied: Denied?     // set while Accessibility access is missing
+    @Published var noticing = false    // the island has popped open to say so
     @Published var hovering = false {
         didSet { if !hovering { focus = nil } }
     }
@@ -288,6 +294,7 @@ final class Hub: ObservableObject {
     private var misses = 0
     private var polling = false
     private var bannerTimer: Timer?
+    private var noticeTimer: Timer?
 
     var active: [Session] { waiting + unseen + running }
     var shown: [Session] { focus.map { key in active.filter { $0.projectKey == key } } ?? active }
@@ -298,8 +305,8 @@ final class Hub: ObservableObject {
 
     var mode: Mode {
         // With pinned projects the island stays reachable even when nothing is running.
-        if total == 0 && pins.isEmpty { return .hidden }
-        return hovering || banner != nil ? .expanded : .compact
+        if total == 0 && pins.isEmpty && !noticing { return .hidden }
+        return hovering || noticing || banner != nil ? .expanded : .compact
     }
 
     var size: CGSize {
@@ -311,7 +318,7 @@ final class Hub: ObservableObject {
             guard hovering else { return CGSize(width: max(compactW, 400), height: geo.notchH + 56 + 12) }
             let listRows = max(listed.count, 1)
             let pinRows = pins.isEmpty ? 0 : min(pins.count + 1, maxRows) // + "All"
-            let content = CGFloat(max(listRows, pinRows)) * (rowH + 2) + 30 + 12
+            let content = CGFloat(max(listRows, pinRows)) * (rowH + 2) + 30 + 12 + (denied == nil ? 0 : noticeH + 2)
             let width = pins.isEmpty ? max(compactW, listPaneW) : max(compactW, pinPaneW + listPaneW + 2 * ear + 16)
             return CGSize(width: width, height: geo.notchH + content)
         }
@@ -355,6 +362,18 @@ final class Hub: ObservableObject {
         let now = Set((w + u).map { $0.key + ":" + $0.status })
         if let known = known, let fresh = (w + u).first(where: { !known.contains($0.key + ":" + $0.status) }) {
             showBanner(fresh)
+        }
+        // This process is the same binary the hub presses links with, so it can tell when access comes back.
+        let refused = p.accessDenied.flatMap { AXIsProcessTrusted() ? nil : $0 }
+        if refused != denied {
+            let fresh = known != nil && refused != nil
+            withAnimation(spring) { denied = refused; noticing = fresh }
+            noticeTimer?.invalidate()
+            if fresh {
+                noticeTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: false) { [weak self] _ in
+                    withAnimation(spring) { self?.noticing = false }
+                }
+            }
         }
         known = now
         if let b = banner, !(w + u).contains(where: { $0.key == b.key }) { banner = nil }
@@ -452,8 +471,16 @@ final class Hub: ObservableObject {
                     NSSound.beep()
                 }
                 self.poll()
+                // A refused press is known only a moment after the hub has answered.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.poll() }
             }
         }.resume()
+    }
+
+    func openAccessSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        dismissed = true
+        withAnimation(spring) { noticing = false; hovering = false }
     }
 
     func openBoard() {
@@ -661,6 +688,32 @@ struct PinRow: View {
     }
 }
 
+/// Why a click only brought the app forward, and the way to fix it.
+struct AccessNotice: View {
+    @ObservedObject var hub: Hub
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 17)).foregroundColor(waitColor).frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("需要辅助功能权限才能跳转", "Needs Accessibility access"))
+                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white).lineLimit(1)
+                Text(L("如果已经开启，请删掉 Agent Hub 再重新添加", "Already on? Remove it and add it again"))
+                    .font(.system(size: 11)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Button { hub.openAccessSettings() } label: {
+                Text(L("打开设置", "Settings")).font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 10).frame(height: 26)
+            }
+            .buttonStyle(RowButton(fill: 0.16))
+            .fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: noticeH)
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var hub: Hub
 
@@ -731,6 +784,7 @@ struct IslandView: View {
 
             if mode == .expanded {
                 VStack(spacing: 2) {
+                    if hub.denied != nil, hub.hovering || hub.noticing { AccessNotice(hub: hub) }
                     if hub.hovering {
                         HStack(alignment: .top, spacing: 8) {
                             if !hub.pins.isEmpty {
@@ -753,7 +807,7 @@ struct IslandView: View {
                             .frame(maxWidth: .infinity)
                         }
                         footer
-                    } else if let b = hub.banner {
+                    } else if !hub.noticing, let b = hub.banner {
                         Row(s: b, hub: hub, big: true)
                     }
                 }
@@ -822,7 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hub.geo = geo
         top = f.maxY
-        let w: CGFloat = pinPaneW + listPaneW + 80, h = geo.notchH + CGFloat(maxRows) * (rowH + 2) + 60
+        let w: CGFloat = pinPaneW + listPaneW + 80, h = geo.notchH + CGFloat(maxRows) * (rowH + 2) + 60 + noticeH + 2
         panel.setFrame(NSRect(x: centerX - w / 2, y: f.maxY - h, width: w, height: h), display: true)
     }
 

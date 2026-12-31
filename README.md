@@ -111,7 +111,7 @@ Each app is one reader function plus one entry in `APPS` in `agent_hub.py`; the 
 
 ## Limitations
 
-- Antigravity has no link to a single conversation, so Agent Hub brings Antigravity forward and presses that conversation in its sidebar. This needs Accessibility access for Agent Hub (System Settings → Privacy & Security → Accessibility; for a source run, the terminal running it), which macOS asks for on the first click. Without it, or when the conversation isn't in the sidebar (collapsed project, behind "Show More"), Antigravity just comes to the front.
+- Antigravity has no link to a single conversation, so Agent Hub brings Antigravity forward and presses that conversation in its sidebar. This needs Accessibility access for Agent Hub (System Settings → Privacy & Security → Accessibility; for a source run, the terminal running it), which macOS asks for on the first click. Without it, the island says so and links to the setting. Without it, or when the conversation isn't in the sidebar (collapsed project, behind "Show More"), Antigravity just comes to the front.
 - These apps don't publish an API for this. Agent Hub reads their local storage formats, which can change with any app update; when that happens a column may go empty until the reader is updated. Issues and PRs welcome.
 - Claude chat conversations live in the cloud, so only Claude **Code** sessions are listed.
 - Codex doesn't record "waiting for approval" locally, so Codex sessions never appear under *Needs you*.

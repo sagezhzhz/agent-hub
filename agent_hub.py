@@ -1407,7 +1407,8 @@ def collect(lang="zh"):
         except Exception as e:  # one broken source shouldn't blank the page
             errors[key] = f"{type(e).__name__}: {e}"
     return {"sessions": sessions, "errors": errors, "apps": apps_meta(), "generatedAt": now_ms(),
-            "pinned": pinned_meta(), "enterApps": enter_apps(), "pet": PET.meta()}
+            "pinned": pinned_meta(), "enterApps": enter_apps(), "pet": PET.meta(),
+            "accessDenied": access_denied}
 
 
 ICON_PATH = re.compile(r"/icon/([a-z]+)\.png")
@@ -1605,6 +1606,7 @@ def start_island():
 
 
 _asked_accessibility = False
+access_denied = None  # {"app", "at"} of the last press macOS refused for want of Accessibility access
 
 
 def press_link(app, sid):
@@ -1617,7 +1619,7 @@ def press_link(app, sid):
 
 
 def press_in_app(bundle, path):
-    global _asked_accessibility
+    global _asked_accessibility, access_denied
     binary = island_binary()
     if not binary:
         return
@@ -1626,9 +1628,12 @@ def press_in_app(bundle, path):
         _asked_accessibility = True
         cmd.append("--prompt")
     try:
-        subprocess.run(cmd, timeout=10, capture_output=True)
+        code = subprocess.run(cmd, timeout=10, capture_output=True).returncode
     except (OSError, subprocess.SubprocessError):
-        pass
+        return
+    # The island shows this, or the click would seem to do nothing (see --press-link for the exit status).
+    app = next((key for key, spec in APPS.items() if spec.get("press", ("",))[0] == bundle), "")
+    access_denied = {"app": app, "at": now_ms()} if code == 2 else None
 
 
 # ---------------------------------------------------------------- --check
